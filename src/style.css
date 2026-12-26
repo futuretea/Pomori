@@ -217,7 +217,10 @@ nav [aria-pressed=true] svg:not(.fruit) { color: var(--deep); }
   background: var(--ink);
   color: var(--face);
   font-size: 14px;
-  white-space: nowrap;
+  width: max-content;
+  max-width: 94vw;
+  white-space: pre-line;
+  text-align: center;
   box-shadow: var(--shadow);
   transition: transform .3s var(--ease), opacity .26s;
 }

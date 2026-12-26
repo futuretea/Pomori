@@ -10,11 +10,12 @@ const modeButtons = [...document.querySelectorAll('nav button')]
 const storageKey = 'pomori.v1'
 const desktop = window.mygo
 let noticeTimeout, tickTimeout, midnightTimeout
+let saveWarning = ''
 
-function notify(message) {
+function notify(message = '') {
   const host = $('dialog[open]') ?? body
   host.append($('#notice'))
-  $('#notice').textContent = message
+  $('#notice').textContent = [message, saveWarning].filter(Boolean).join('\n')
   $('#notice').classList.add('visible')
   clearTimeout(noticeTimeout)
   noticeTimeout = setTimeout(() => $('#notice').classList.remove('visible'), 3200)
@@ -32,19 +33,40 @@ function restore() {
   }
 }
 const timer = restore()
-const clock = sessionClock(timer, persist)
+let savedHistory = JSON.stringify(timer.history)
+const clock = sessionClock(timer, () => {
+  persist()
+  refreshDay()
+})
 let asleep = false
 
 function nowMs() {
-  return desktop ? clock(Date.now(), performance.now(), asleep) : Date.now()
+  return clock(Date.now(), performance.now(), desktop ? asleep : document.hidden)
 }
 
-function persist() {
+function persist(wasIdle = !timer.session) {
   try {
+    const saved = JSON.parse(localStorage.getItem(storageKey))
+    if (saved && JSON.stringify(saved.history) !== savedHistory) {
+      // Totals cannot tell us whether two pages credited the same focus.
+      // Only an idle page without local credits can adopt a new baseline.
+      if (!wasIdle || JSON.stringify(timer.history) !== savedHistory) {
+        saveWarning = '统计已更新，本页未保存。\n刷新将放弃本页进度。'
+        notify()
+        return
+      }
+      timer.history = saved.history
+      timer.completed = timer.mode === 'focus' ? saved.completed % 4 : saved.completed
+      savedHistory = JSON.stringify(timer.history)
+    }
     localStorage.setItem(storageKey, JSON.stringify(timer))
+    savedHistory = JSON.stringify(timer.history)
+    if (saveWarning) $('#notice').classList.remove('visible')
+    saveWarning = ''
   } catch (error) {
     console.error('Cannot save timer', error)
-    notify('本地保存失败，退出后进度可能丢失')
+    saveWarning = '本地保存失败，退出后进度可能丢失'
+    notify()
   }
 }
 
@@ -102,7 +124,7 @@ function render() {
   $('#volume').title = sound ? '关闭到点提示音' : '开启到点提示音'
   $('#volume use').setAttribute('href', sound ? '#sound' : '#mute')
   renderCycle()
-  renderStats()
+  refreshDay()
   renderTime(nowMs())
 }
 
@@ -110,7 +132,7 @@ function settle(now, restored = false) {
   const finished = finishDue(timer, now)
   if (!finished) return false
   if (confirm.open) confirm.close('cancel')
-  persist()
+  persist(false)
   render()
   ring(finished, restored)
   return true
@@ -124,9 +146,11 @@ function tick() {
 function change(action) {
   const now = nowMs()
   if (settle(now)) return
+  const wasIdle = !timer.session
   action(now)
-  persist()
+  persist(wasIdle)
   render()
+  return true
 }
 
 function discard(label, action) {
@@ -157,10 +181,11 @@ for (const button of modeButtons) {
     if (timer.mode !== mode) discard(`切换到${modes[mode]}`, () => selectMode(timer, mode))
   }
 }
-$('#volume').onclick = () => change(() => {
-  timer.sound = !timer.sound
-  notify(timer.sound ? '到点提示音已开启' : '到点提示音已关闭')
-})
+$('#volume').onclick = () => {
+  if (change(() => { timer.sound = !timer.sound })) {
+    notify(timer.sound ? '到点提示音已开启' : '到点提示音已关闭')
+  }
+}
 // Tab users keep native Space activation. A mouse click shouldn't steal the shortcut.
 let tabbing = false
 window.addEventListener('pointerdown', () => { tabbing = false })
@@ -198,12 +223,14 @@ function refreshDay() {
   const midnight = new Date()
   midnight.setHours(24, 0, 0, 0)
   clearTimeout(midnightTimeout)
-  midnightTimeout = setTimeout(refreshDay, midnight.getTime() - Date.now() + 50)
+  // Clock edits don't reschedule timeouts, and a paused timer has no ticks.
+  const untilMidnight = midnight.getTime() - Date.now() + 50
+  midnightTimeout = setTimeout(refreshDay, Math.min(60_000, untilMidnight))
 }
 
 $('#today').onclick = $('#stats').onclick = () => {
   history.showModal()
-  renderStats()
+  refreshDay()
 }
 
 for (const dialog of [history, settings]) {
@@ -258,8 +285,17 @@ $('#options').onsubmit = event => {
   render()
 }
 
+function showPendingWarning() {
+  if (saveWarning) notify()
+}
+
+// A covered desktop window can lose focus without becoming hidden.
+window.addEventListener('focus', showPendingWarning)
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
+    // Browsers have no native wake event and performance.now() can pause in sleep.
+    if (!desktop) clock(Date.now(), performance.now(), true)
+    showPendingWarning()
     refreshDay()
     tick()
   }
@@ -274,5 +310,4 @@ desktop?.on('sleeping', sleeping => {
 })
 setMotion(timer.still)
 if (desktop && timer.pinned) pinWindow(true)
-refreshDay()
 if (!settle(nowMs(), true)) render()

@@ -1,0 +1,408 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createTimer } from '../src/timer.js'
+
+const minute = 60_000
+const start = new Date(2026, 11, 26, 23, 10).getTime()
+let loadId = 0
+
+// Exercise the application entry point with separate wall and elapsed clocks.
+function setup(t, { desktop = false, initial = createTimer() } = {}) {
+  let wall = start, elapsed = 0, saved = JSON.stringify(initial)
+  class WallDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [wall])) }
+    static now() { return wall }
+  }
+  const storage = {
+    getItem: () => saved,
+    setItem: (_, value) => { saved = value },
+  }
+  const bridge = { on: t.mock.fn(), call: t.mock.fn(async () => {}), window: { setAlwaysOnTop: t.mock.fn(async () => {}) } }
+  const globals = { Date: WallDate, localStorage: storage, window: new EventTarget(), document: new EventTarget(),
+    matchMedia: () => ({ matches: true, addEventListener() {} }), cancelAnimationFrame() {} }
+  for (const [key, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    t.after(() => original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key])
+  }
+  if (desktop) window.mygo = bridge
+  t.mock.method(performance, 'now', () => elapsed)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const $ = installView()
+  return {
+    $, storage, bridge,
+    load: () => import(`../src/app.js?load=${++loadId}`),
+    saved: () => JSON.parse(saved),
+    advance(ms, adjustment = 0) {
+      wall += ms + adjustment
+      elapsed += ms
+      t.mock.timers.tick(ms)
+    },
+  }
+}
+
+// Only the view surfaces used by the timer, statistics and notices are observed here.
+function installView() {
+  const nodes = new Map()
+  function element() {
+    return {
+      children: [], dataset: {}, style: { setProperty() {} },
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      querySelector: $, cloneNode: element, setAttribute() {},
+      append(...children) { this.children.push(...children) },
+      replaceChildren(...children) { this.children = children },
+      showModal() { this.open = true },
+    }
+  }
+  function $(selector) {
+    if (selector === 'dialog[open]') return null
+    if (!nodes.has(selector)) nodes.set(selector, element())
+    return nodes.get(selector)
+  }
+  Object.assign(document, { body: element(), createElement: element, querySelector: $, querySelectorAll: () => [] })
+  return $
+}
+
+for (const desktop of [false, true]) {
+  test(`${desktop ? 'desktop' : 'web'}: clock edits move the calendar, not the countdown`, async t => {
+    const initial = createTimer()
+    initial.history['2026-12-26'] = { minutes: 25, count: 1 }
+    const { $, load, advance, saved } = setup(t, { desktop, initial })
+    await load()
+    $('#toggle').onclick()
+    $('#stats').onclick()
+    assert.equal($('#minutes').textContent, 25)
+    advance(minute, 60 * minute)
+    assert.equal(document.title, '24:00 · 专注 · Pomori')
+    assert.equal($('#today b').textContent, 0)
+    assert.equal($('#minutes').textContent, 0)
+    assert.deepEqual($('#week').children.map(day => day.children[0]), [0, 0, 0, 0, 0, 25, 0])
+    advance(minute, -60 * minute)
+    assert.equal(document.title, '23:00 · 专注 · Pomori')
+    assert.equal($('#today b').textContent, 25)
+    assert.equal($('#count').textContent, 1)
+    assert.deepEqual(saved().history, initial.history)
+    assert.equal(saved().session.deadline, start + 25 * minute)
+  })
+}
+
+test('returning to a hidden web timer counts time even if the elapsed clock stopped', async t => {
+  const { $, load, advance, saved } = setup(t)
+  await load()
+  $('#toggle').onclick()
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  advance(0, 26 * minute)
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(document.title, '05:00 · 短休息 · Pomori')
+  assert.deepEqual(saved().history, { '2026-12-26': { count: 1, minutes: 25 } })
+})
+
+test('desktop wake counts sleep and delivers one reminder at the original deadline', async t => {
+  const { $, load, advance, bridge, saved } = setup(t, { desktop: true })
+  await load()
+  const [, power] = bridge.on.mock.calls.find(call => call.arguments[0] === 'sleeping').arguments
+  $('#toggle').onclick()
+  advance(minute)
+  power(true)
+  advance(0, 23 * minute)
+  power(false)
+  assert.equal(document.title, '01:00 · 专注 · Pomori')
+  advance(minute)
+  assert.equal(document.title, '05:00 · 短休息 · Pomori')
+  assert.equal(bridge.call.mock.callCount(), 1)
+  assert.deepEqual(bridge.call.mock.calls[0].arguments, ['Bell.Finished', true, true])
+  assert.deepEqual(saved().history, { '2026-12-26': { count: 1, minutes: 25 } })
+})
+
+test('after correcting the clock, paused statistics change at the new midnight', async t => {
+  const initial = createTimer()
+  initial.history['2026-12-26'] = { minutes: 25, count: 1 }
+  const { $, load, advance } = setup(t, { desktop: true, initial })
+  await load()
+  $('#toggle').onclick()
+  advance(minute, 48 * minute)
+  $('#toggle').onclick()
+  $('#stats').onclick()
+  assert.equal($('#minutes').textContent, 25)
+  advance(minute + 100)
+  assert.equal($('#minutes').textContent, 0)
+  assert.equal($('#today b').textContent, 0)
+})
+
+for (const tickWhileHidden of [false, true]) {
+  test(`a hidden web timer corrects a rollback (background tick: ${tickWhileHidden})`, async t => {
+    const { $, load, advance, saved } = setup(t)
+    await load()
+    $('#toggle').onclick()
+    document.hidden = true
+    document.dispatchEvent(new Event('visibilitychange'))
+    // A throttled page may receive its first time sample only on return.
+    if (tickWhileHidden) advance(minute, -60 * minute)
+    else advance(0, -60 * minute)
+    document.hidden = false
+    document.dispatchEvent(new Event('visibilitychange'))
+    if (!tickWhileHidden) advance(minute)
+    assert.equal(document.title, '24:00 · 专注 · Pomori')
+    assert.equal(saved().session.deadline, start - 35 * minute)
+    $('#toggle').onclick()
+    await load()
+    assert.equal(saved().session.left, 24 * minute)
+    assert.equal(document.title, '24:00 · 专注 · Pomori')
+  })
+}
+
+for (const paused of [false, true]) {
+  test(`visible statistics follow clock edits without a countdown (paused: ${paused})`, async t => {
+    const initial = createTimer()
+    initial.history['2026-12-26'] = { minutes: 25, count: 1 }
+    const { $, load, advance, saved } = setup(t, { desktop: true, initial })
+    await load()
+    if (paused) {
+      $('#toggle').onclick()
+      advance(minute)
+      $('#toggle').onclick()
+    }
+    $('#stats').onclick()
+    const snapshot = saved()
+    advance(minute, 60 * minute)
+    assert.equal($('#today b').textContent, 0)
+    assert.equal($('#minutes').textContent, 0)
+    assert.equal($('#count').textContent, 0)
+    assert.deepEqual($('#week').children.map(day => day.children[0]), [0, 0, 0, 0, 0, 25, 0])
+    advance(minute, -60 * minute)
+    assert.equal($('#today b').textContent, 25)
+    assert.equal($('#count').textContent, 1)
+    assert.equal($('#week').children.at(-1).children[0], 25)
+    assert.deepEqual(saved(), snapshot)
+    assert.equal(document.title, paused ? '24:00 · 专注 · Pomori' : '25:00 · 专注 · Pomori')
+  })
+}
+
+for (const mode of ['short', 'focus']) {
+  test(`${mode} completion on a temporary date preserves the week after rollback and reload`, async t => {
+    const initial = createTimer()
+    initial.mode = mode
+    initial.history['2026-12-20'] = { minutes: 25, count: 1 }
+    const { $, load, advance, saved } = setup(t, { initial })
+    await load()
+    $('#toggle').onclick()
+    advance((mode === 'short' ? 5 : 25) * minute, 60 * minute)
+    assert.equal(saved().session, null)
+    const expected = { ...initial.history }
+    if (mode === 'focus') expected['2026-12-27'] = { minutes: 25, count: 1 }
+    assert.deepEqual(saved().history, expected)
+    advance(minute, -60 * minute)
+    await load()
+    $('#stats').onclick()
+    assert.deepEqual($('#week').children.map(day => day.children[0]), [25, 0, 0, 0, 0, 0, 0])
+    assert.deepEqual(saved().history, expected)
+  })
+}
+
+test('starting from a stale page preserves newer totals and adds the next focus once', async t => {
+  const initial = createTimer()
+  initial.history['2026-12-26'] = { count: 1, minutes: 10 }
+  const { $, load, storage, saved, advance } = setup(t, { initial })
+  await load()
+  const history = {
+    '2026-12-25': { count: 2, minutes: 50 },
+    '2026-12-26': { count: 2, minutes: 35 },
+  }
+  storage.setItem('pomori.v1', JSON.stringify({ ...initial, history }))
+  $('#toggle').onclick()
+  assert.deepEqual(saved().history, history)
+  assert.equal($('#today b').textContent, 35)
+  advance(25 * minute)
+  await load()
+  assert.deepEqual(saved().history, { ...history, '2026-12-26': { count: 3, minutes: 60 } })
+  assert.equal($('#today b').textContent, 60)
+})
+
+test('an idle page starts the next group after another page completes four focuses', async t => {
+  const { $, load, storage, saved, advance } = setup(t)
+  await load()
+  const other = createTimer()
+  other.mode = 'long'
+  other.completed = 4
+  other.history['2026-12-26'] = { count: 4, minutes: 100 }
+  storage.setItem('pomori.v1', JSON.stringify(other))
+  $('#toggle').onclick()
+  assert.equal($('#round').textContent, '第 1 / 4 轮')
+  advance(25 * minute)
+  assert.equal(saved().completed, 1)
+  assert.deepEqual(saved().history['2026-12-26'], { count: 5, minutes: 125 })
+})
+
+test('an unsaved branch cannot replace a longer focus saved by another page', async t => {
+  const initial = createTimer()
+  initial.minutes.focus = 1
+  const { $, load, storage, advance, saved } = setup(t, { initial })
+  t.mock.method(console, 'error', () => {})
+  await load()
+  const write = storage.setItem
+  failSave(storage)
+  $('#toggle').onclick()
+  advance(minute)
+  $('#skip').onclick()
+  $('#toggle').onclick()
+  advance(minute)
+  assert.equal($('#today b').textContent, 2)
+  storage.setItem = write
+  const other = createTimer()
+  other.history['2026-12-26'] = { count: 1, minutes: 25 }
+  storage.setItem('pomori.v1', JSON.stringify(other))
+  $('#toggle').onclick()
+  assert.deepEqual(saved(), other)
+  assert.match($('#notice').textContent, /未保存/)
+  assert.match($('#notice').textContent, /刷新/)
+  await load()
+  assert.equal($('#today b').textContent, 25)
+})
+
+test('a delayed clock correction never credits an already settled focus twice', async t => {
+  const { $, load, storage, advance, saved } = setup(t)
+  await load()
+  $('#toggle').onclick()
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  const other = createTimer()
+  other.completed = 1
+  other.mode = 'short'
+  other.history['2026-12-26'] = { count: 1, minutes: 25 }
+  storage.setItem('pomori.v1', JSON.stringify(other))
+  // The other page already settled after a one-minute rollback. Resume this
+  // page with the same wall and elapsed readings but no intermediate tick.
+  t.mock.timers.reset()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  advance(25 * minute, -minute)
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.deepEqual(saved(), other)
+  assert.match($('#notice').textContent, /刷新/)
+  await load()
+  assert.equal($('#today b').textContent, 25)
+  assert.equal(document.title, '05:00 · 短休息 · Pomori')
+})
+
+test('a background write failure is visible on return, but not after a successful save', async t => {
+  const { $, load, storage, saved, advance, bridge } = setup(t, { desktop: true })
+  t.mock.method(console, 'error', () => {})
+  await load()
+  const notice = $('#notice')
+  const classes = new Set()
+  notice.classList = { add: name => classes.add(name), remove: name => classes.delete(name) }
+  $('#toggle').onclick()
+  const write = storage.setItem
+  failSave(storage)
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  advance(25 * minute)
+  advance(5000)
+  storage.setItem = write
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.ok(classes.has('visible'))
+  assert.match(notice.textContent, /保存失败/)
+  assert.deepEqual(saved().history, {})
+  // A covered desktop window may stay visible throughout a focus change.
+  window.dispatchEvent(new Event('blur'))
+  advance(5000)
+  window.dispatchEvent(new Event('focus'))
+  assert.ok(classes.has('visible'))
+  assert.match(notice.textContent, /保存失败/)
+  assert.deepEqual(saved().history, {})
+  $('#toggle').onclick()
+  assert.deepEqual(saved().history, { '2026-12-26': { count: 1, minutes: 25 } })
+  advance(5000)
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  window.dispatchEvent(new Event('focus'))
+  assert.equal(classes.has('visible'), false)
+  assert.equal(bridge.call.mock.callCount(), 1)
+})
+
+function failSave(storage) {
+  storage.setItem = () => { throw new DOMException('Storage full', 'QuotaExceededError') }
+}
+
+test('a failed completion write stays visible alongside the reminder', async t => {
+  const { $, load, advance, storage, bridge } = setup(t, { desktop: true })
+  const errors = t.mock.method(console, 'error', () => {})
+  await load()
+  $('#toggle').onclick()
+  failSave(storage)
+  advance(25 * minute)
+  assert.equal(errors.mock.calls[0].arguments[1].name, 'QuotaExceededError')
+  assert.match($('#notice').textContent, /保存失败/)
+  assert.match($('#notice').textContent, /专注完成/)
+  assert.equal($('#today b').textContent, 25)
+  assert.deepEqual(bridge.call.mock.calls[0].arguments, ['Bell.Finished', true, true])
+})
+
+test('a successful save clears the warning from an earlier failed write', async t => {
+  const { $, load, storage, saved } = setup(t, { desktop: true })
+  t.mock.method(console, 'error', () => {})
+  await load()
+  const write = storage.setItem
+  failSave(storage)
+  $('#toggle').onclick()
+  assert.match($('#notice').textContent, /保存失败/)
+  storage.setItem = write
+  $('#volume').onclick()
+  assert.equal(saved().sound, false)
+  assert.match($('#notice').textContent, /提示音已关闭/)
+  assert.doesNotMatch($('#notice').textContent, /保存失败/)
+})
+
+test('notification denial does not undo completion or replay on restart', async t => {
+  const { $, load, advance, saved, bridge } = setup(t, { desktop: true })
+  const denied = new Error('Notification denied')
+  bridge.call.mock.mockImplementation(async () => { throw denied })
+  const errors = t.mock.method(console, 'error', () => {})
+  await load()
+  $('#toggle').onclick()
+  advance(25 * minute)
+  await Promise.resolve()
+  assert.equal(errors.mock.calls[0].arguments[1], denied)
+  assert.match($('#notice').textContent, /通知权限/)
+  assert.deepEqual(saved().history, { '2026-12-26': { count: 1, minutes: 25 } })
+  await load()
+  assert.equal(document.title, '05:00 · 短休息 · Pomori')
+  assert.equal($('#today b').textContent, 25)
+  assert.equal(bridge.call.mock.callCount(), 1)
+})
+
+test('reopening an overdue focus credits its deadline day without a native reminder', async t => {
+  const initial = createTimer()
+  initial.session = { minutes: 25, deadline: new Date(2026, 11, 26, 0, 5).getTime() }
+  const { load, saved, bridge } = setup(t, { desktop: true, initial })
+  await load()
+  await load()
+  assert.deepEqual(saved().history, { '2026-12-26': { count: 1, minutes: 25 } })
+  assert.equal(saved().session, null)
+  assert.equal(bridge.call.mock.callCount(), 0)
+})
+
+for (const writable of [true, false]) {
+  test(`a rejected pin restores the setting without changing progress (writable: ${writable})`, async t => {
+    const initial = createTimer()
+    initial.pinned = true
+    initial.session = { minutes: 25, left: 123456, deadline: null }
+    const { $, load, storage, saved, bridge } = setup(t, { desktop: true, initial })
+    if (!writable) failSave(storage)
+    const denied = new Error('Cannot pin')
+    const errors = t.mock.method(console, 'error', () => {})
+    bridge.window.setAlwaysOnTop.mock.mockImplementation(async () => { throw denied })
+    await load()
+    assert.equal(errors.mock.calls[0].arguments[1], denied)
+    assert.match($('#notice').textContent, /置顶/)
+    if (!writable) assert.match($('#notice').textContent, /保存失败/)
+    assert.equal(saved().pinned, !writable)
+    assert.deepEqual(saved().session, initial.session)
+    assert.equal(document.title, '02:04 · 专注 · Pomori')
+  })
+}

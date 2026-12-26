@@ -18,12 +18,12 @@ export function createTimer() {
 }
 
 // While awake, wall-clock edits must not count as time spent focusing.
-// A restart or wake establishes a fresh offset, preserving elapsed time asleep.
+// Sleep can stop the monotonic clock, but it cannot move wall time backwards.
 export function sessionClock(timer, save) {
   let offset
-  return function readClock(wall, monotonic, reset = false) {
+  return function readClock(wall, monotonic, mayHaveSlept = false) {
     const next = wall - monotonic
-    if (reset || offset === undefined || !timer.session?.deadline) {
+    if (offset === undefined || !timer.session?.deadline || (mayHaveSlept && next > offset)) {
       offset = next
     } else if (Math.abs(next - offset) >= 1000) {
       timer.session.deadline += Math.round(next - offset)
@@ -77,12 +77,6 @@ export function finishDue(timer, now) {
     selectMode(timer, timer.completed === 4 ? 'long' : 'short')
   } else {
     selectMode(timer, 'focus')
-  }
-  // A calendar change must not erase records dated ahead of the current day.
-  const [oldest] = lastWeek(new Date(now))
-  for (const key of Object.keys(timer.history)) {
-    const [year, month, day] = key.split('-').map(Number)
-    if (new Date(year, month - 1, day) < oldest) delete timer.history[key]
   }
   return finished
 }
