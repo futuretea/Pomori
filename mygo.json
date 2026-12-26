@@ -1,0 +1,11 @@
+{
+  "name": "Pomori",
+  "identifier": "dev.futuretea.pomori",
+  "version": "0.1.0",
+  "devUrl": "http://127.0.0.1:5173",
+  "devCommand": "npm run dev -- --strictPort",
+  "buildCommand": "npm run build:web",
+  "frontendDist": "dist",
+  "bindings": "build/mygo.ts",
+  "out": "build"
+}
