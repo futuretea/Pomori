@@ -21,6 +21,14 @@ function notify(message = '') {
   noticeTimeout = setTimeout(() => $('#notice').classList.remove('visible'), 3200)
 }
 
+function clearSaveWarning() {
+  if (!saveWarning) return
+  const notice = $('#notice')
+  notice.textContent = notice.textContent.replace(saveWarning, '').trimEnd()
+  if (!notice.textContent) notice.classList.remove('visible')
+  saveWarning = ''
+}
+
 function restore() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey))
@@ -61,8 +69,7 @@ function persist(wasIdle = !timer.session) {
     }
     localStorage.setItem(storageKey, JSON.stringify(timer))
     savedHistory = JSON.stringify(timer.history)
-    if (saveWarning) $('#notice').classList.remove('visible')
-    saveWarning = ''
+    clearSaveWarning()
   } catch (error) {
     console.error('Cannot save timer', error)
     saveWarning = '本地保存失败，退出后进度可能丢失'

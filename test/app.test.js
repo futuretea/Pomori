@@ -261,6 +261,28 @@ test('an unsaved branch cannot replace a longer focus saved by another page', as
   assert.equal($('#today b').textContent, 25)
 })
 
+test('pausing a stale focus leaves the other page’s completed session intact', async t => {
+  const { $, load, storage, advance, saved } = setup(t)
+  await load()
+  $('#toggle').onclick()
+  advance(minute)
+  const other = createTimer()
+  other.mode = 'short'
+  other.completed = 1
+  other.history['2026-12-26'] = { count: 1, minutes: 25 }
+  storage.setItem('pomori.v1', JSON.stringify(other))
+
+  $('#toggle').onclick()
+  assert.equal($('#toggle span').textContent, '继续专注')
+  assert.deepEqual(saved(), other)
+  assert.match($('#notice').textContent, /本页未保存/)
+  assert.match($('#notice').textContent, /刷新将放弃本页进度/)
+  await load()
+  assert.equal(document.title, '05:00 · 短休息 · Pomori')
+  assert.equal($('#today b').textContent, 25)
+  assert.deepEqual(saved(), other)
+})
+
 test('a delayed clock correction never credits an already settled focus twice', async t => {
   const { $, load, storage, advance, saved } = setup(t)
   await load()
@@ -315,6 +337,7 @@ test('a background write failure is visible on return, but not after a successfu
   assert.deepEqual(saved().history, {})
   $('#toggle').onclick()
   assert.deepEqual(saved().history, { '2026-12-26': { count: 1, minutes: 25 } })
+  assert.equal(notice.textContent, '')
   advance(5000)
   document.hidden = true
   document.dispatchEvent(new Event('visibilitychange'))
@@ -334,6 +357,7 @@ test('a failed completion write stays visible alongside the reminder', async t =
   const errors = t.mock.method(console, 'error', () => {})
   await load()
   $('#toggle').onclick()
+  const write = storage.setItem
   failSave(storage)
   advance(25 * minute)
   assert.equal(errors.mock.calls[0].arguments[1].name, 'QuotaExceededError')
@@ -341,6 +365,10 @@ test('a failed completion write stays visible alongside the reminder', async t =
   assert.match($('#notice').textContent, /专注完成/)
   assert.equal($('#today b').textContent, 25)
   assert.deepEqual(bridge.call.mock.calls[0].arguments, ['Bell.Finished', true, true])
+  storage.setItem = write
+  $('#toggle').onclick()
+  assert.match($('#notice').textContent, /专注完成/)
+  assert.doesNotMatch($('#notice').textContent, /保存失败/)
 })
 
 test('a successful save clears the warning from an earlier failed write', async t => {
