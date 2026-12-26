@@ -99,6 +99,10 @@ test('returning to a hidden web timer counts time even if the elapsed clock stop
   assert.deepEqual(saved().history, { '2026-12-26': { count: 1, minutes: 25 } })
 })
 
+function bellCalls(bridge, method) {
+  return bridge.call.mock.calls.filter(call => call.arguments[0] === method)
+}
+
 test('desktop wake counts sleep and delivers one reminder at the original deadline', async t => {
   const { $, load, advance, bridge, saved } = setup(t, { desktop: true })
   await load()
@@ -111,8 +115,11 @@ test('desktop wake counts sleep and delivers one reminder at the original deadli
   assert.equal(document.title, '01:00 · 专注 · Pomori')
   advance(minute)
   assert.equal(document.title, '05:00 · 短休息 · Pomori')
-  assert.equal(bridge.call.mock.callCount(), 1)
-  assert.deepEqual(bridge.call.mock.calls[0].arguments, ['Bell.Finished', true, true])
+  const finished = bellCalls(bridge, 'Bell.Finished')
+  assert.equal(finished.length, 1)
+  const scheduled = bellCalls(bridge, 'Bell.Schedule')
+  assert.equal(scheduled.length, 1)
+  assert.deepEqual(finished[0].arguments, ['Bell.Finished', scheduled[0].arguments[3], true, true])
   assert.deepEqual(saved().history, { '2026-12-26': { count: 1, minutes: 25 } })
 })
 
@@ -345,7 +352,7 @@ test('a background write failure is visible on return, but not after a successfu
   document.dispatchEvent(new Event('visibilitychange'))
   window.dispatchEvent(new Event('focus'))
   assert.equal(classes.has('visible'), false)
-  assert.equal(bridge.call.mock.callCount(), 1)
+  assert.equal(bellCalls(bridge, 'Bell.Finished').length, 1)
 })
 
 function failSave(storage) {
@@ -364,7 +371,8 @@ test('a failed completion write stays visible alongside the reminder', async t =
   assert.match($('#notice').textContent, /保存失败/)
   assert.match($('#notice').textContent, /专注完成/)
   assert.equal($('#today b').textContent, 25)
-  assert.deepEqual(bridge.call.mock.calls[0].arguments, ['Bell.Finished', true, true])
+  const scheduled = bellCalls(bridge, 'Bell.Schedule')
+  assert.deepEqual(bellCalls(bridge, 'Bell.Finished')[0].arguments, ['Bell.Finished', scheduled[0].arguments[3], true, true])
   storage.setItem = write
   $('#toggle').onclick()
   assert.match($('#notice').textContent, /专注完成/)
@@ -389,7 +397,9 @@ test('a successful save clears the warning from an earlier failed write', async 
 test('notification denial does not undo completion or replay on restart', async t => {
   const { $, load, advance, saved, bridge } = setup(t, { desktop: true })
   const denied = new Error('Notification denied')
-  bridge.call.mock.mockImplementation(async () => { throw denied })
+  bridge.call.mock.mockImplementation(async method => {
+    if (method === 'Bell.Finished') throw denied
+  })
   const errors = t.mock.method(console, 'error', () => {})
   await load()
   $('#toggle').onclick()
@@ -401,7 +411,7 @@ test('notification denial does not undo completion or replay on restart', async 
   await load()
   assert.equal(document.title, '05:00 · 短休息 · Pomori')
   assert.equal($('#today b').textContent, 25)
-  assert.equal(bridge.call.mock.callCount(), 1)
+  assert.equal(bellCalls(bridge, 'Bell.Finished').length, 1)
 })
 
 test('reopening an overdue focus credits its deadline day without a native reminder', async t => {
@@ -434,3 +444,96 @@ for (const writable of [true, false]) {
     assert.equal(document.title, '02:04 · 专注 · Pomori')
   })
 }
+
+test('desktop alarm syncs schedule, updates, cancels, and settles on focus', async t => {
+  const { $, load, advance, bridge } = setup(t, { desktop: true })
+  await load()
+  assert.equal(bridge.call.mock.callCount(), 0)
+
+  $('#toggle').onclick()
+  let scheduled = bellCalls(bridge, 'Bell.Schedule')
+  assert.equal(scheduled.length, 1)
+  const [, pageId, seq1, token1, delay1, deadline1, focus1, sound1] = scheduled[0].arguments
+  assert.equal(seq1, 1)
+  assert.equal(delay1, 25 * minute)
+  assert.equal(deadline1, start + 25 * minute)
+  assert.equal(focus1, true)
+  assert.equal(sound1, true)
+
+  // Toggling sound while running updates the existing alarm token with a higher opSeq.
+  $('#volume').onclick()
+  scheduled = bellCalls(bridge, 'Bell.Schedule')
+  assert.equal(scheduled.length, 2)
+  assert.deepEqual(scheduled[1].arguments, ['Bell.Schedule', pageId, 2, token1, 25 * minute, start + 25 * minute, true, false])
+
+  // Clock edits keep the same alarm token and shift its deadline.
+  advance(minute, 10 * minute)
+  scheduled = bellCalls(bridge, 'Bell.Schedule')
+  assert.equal(scheduled.length, 3)
+  assert.deepEqual(scheduled[2].arguments, ['Bell.Schedule', pageId, 3, token1, 24 * minute, start + 35 * minute, true, false])
+
+  // Pausing cancels the native fallback alarm with the next monotonic opSeq.
+  $('#toggle').onclick()
+  const cancels = bellCalls(bridge, 'Bell.Cancel')
+  assert.equal(cancels.length, 1)
+  assert.deepEqual(cancels[0].arguments, ['Bell.Cancel', pageId, 4])
+
+  // Resuming allocates a new alarm token; focusing after a throttled deadline settles immediately.
+  $('#toggle').onclick()
+  scheduled = bellCalls(bridge, 'Bell.Schedule')
+  assert.equal(scheduled.length, 4)
+  const token2 = scheduled[3].arguments[3]
+  assert.notEqual(token2, token1)
+  assert.equal(scheduled[3].arguments[2], 5)
+  t.mock.timers.reset()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  advance(24 * minute)
+  window.dispatchEvent(new Event('focus'))
+  const finished = bellCalls(bridge, 'Bell.Finished')
+  assert.equal(finished.length, 1)
+  assert.deepEqual(finished[0].arguments, ['Bell.Finished', token2, true, false])
+})
+
+test('idle refresh skips rebuilding unchanged statistics DOM', async t => {
+  const initial = createTimer()
+  initial.history['2026-12-26'] = { minutes: 25, count: 1 }
+  const { $, load, advance } = setup(t, { desktop: true, initial })
+  await load()
+  let weekRebuilds = 0
+  const week = $('#week')
+  const replaceChildren = week.replaceChildren.bind(week)
+  week.replaceChildren = (...children) => {
+    weekRebuilds++
+    return replaceChildren(...children)
+  }
+
+  $('#stats').onclick()
+  assert.equal(weekRebuilds, 1)
+  advance(minute)
+  assert.equal(weekRebuilds, 1)
+  advance(minute, 60 * minute)
+  assert.equal(weekRebuilds, 2)
+})
+
+test('pagehide cancels an active desktop alarm and focus refreshes stale statistics', async t => {
+  const initial = createTimer()
+  initial.history['2026-12-26'] = { minutes: 25, count: 1 }
+  const { $, load, advance, bridge } = setup(t, { desktop: true, initial })
+  await load()
+
+  // Advance across midnight without ticking timers, then focus the covered window.
+  t.mock.timers.reset()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  advance(0, 60 * minute)
+  assert.equal($('#today b').textContent, 25)
+  window.dispatchEvent(new Event('focus'))
+  assert.equal($('#today b').textContent, 0)
+
+  $('#toggle').onclick()
+  const scheduled = bellCalls(bridge, 'Bell.Schedule')
+  assert.equal(scheduled.length, 1)
+  window.dispatchEvent(new Event('pagehide'))
+  const cancels = bellCalls(bridge, 'Bell.Cancel')
+  assert.equal(cancels.length, 1)
+  assert.deepEqual(cancels[0].arguments, ['Bell.Cancel', scheduled[0].arguments[1], 2])
+})

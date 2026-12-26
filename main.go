@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"log"
 	"runtime"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 )
+
+const backgroundGrace = 250 * time.Millisecond
 
 var sleeping = mygo.NewEvent[bool]("sleeping")
 
@@ -15,10 +20,42 @@ func sendPowerState(asleep bool) {
 	}
 }
 
-// Bell delivers a local reminder even when the window is minimized.
-type Bell struct{}
+// Bell delivers local reminders even while the web view is throttled or hidden.
+type Bell struct {
+	mu             sync.Mutex
+	timer          *time.Timer
+	releasePower   func()
+	acquiringPower bool
+	timerSeq       uint64
+	page           string
+	retiredPages   map[string]struct{}
+	lastOpSeq      uint64
+	armed          bool
+	token          string
+	deadlineMs     int64
+	focus          bool
+	sound          bool
+	asleep         bool
+	rungToken      string
+	rungErr        error
+	rungDone       chan struct{}
 
-func (Bell) Finished(focus, sound bool) error {
+	notify      func(focus, sound bool) error
+	now         func() time.Time
+	afterFunc   func(time.Duration, func()) *time.Timer
+	keepRunning func(string) func()
+}
+
+func newBell() *Bell {
+	return &Bell{
+		notify:      deliverNotification,
+		now:         time.Now,
+		afterFunc:   time.AfterFunc,
+		keepRunning: mygo.Power.KeepRunning,
+	}
+}
+
+func deliverNotification(focus, sound bool) error {
 	body := "休息结束，准备好再开始下一轮专注。"
 	if focus {
 		body = "专注完成，休息一下吧。"
@@ -37,23 +74,247 @@ func (Bell) Finished(focus, sound bool) error {
 	return nil
 }
 
+func (b *Bell) acceptOpLocked(page string, opSeq uint64, allowSwitch bool) bool {
+	if page != "" {
+		if _, retired := b.retiredPages[page]; retired {
+			return false
+		}
+		if page != b.page {
+			if !allowSwitch && b.page != "" {
+				return false
+			}
+			if b.page != "" {
+				if b.retiredPages == nil {
+					b.retiredPages = make(map[string]struct{})
+				}
+				b.retiredPages[b.page] = struct{}{}
+			}
+			b.page = page
+			b.lastOpSeq = 0
+		}
+	}
+	if opSeq > 0 {
+		if opSeq <= b.lastOpSeq {
+			return false
+		}
+		b.lastOpSeq = opSeq
+	}
+	return true
+}
+
+// Schedule arms a native fallback reminder for an active timer session.
+func (b *Bell) Schedule(ctx context.Context, page string, opSeq uint64, token string, delayMs, deadlineMs int64, focus, sound bool) {
+	if ctx != nil && ctx.Err() != nil {
+		return
+	}
+	b.mu.Lock()
+	if !b.acceptOpLocked(page, opSeq, true) {
+		b.mu.Unlock()
+		return
+	}
+	if token == "" || token == b.rungToken {
+		release := b.disarmLocked()
+		b.mu.Unlock()
+		if release != nil {
+			release()
+		}
+		return
+	}
+	b.token = token
+	b.deadlineMs = deadlineMs
+	b.focus = focus
+	b.sound = sound
+	b.armed = true
+	needPower := b.releasePower == nil && !b.acquiringPower && b.keepRunning != nil
+	var keepRunning func(string) func()
+	if needPower {
+		b.acquiringPower = true
+		keepRunning = b.keepRunning
+	}
+	if !b.asleep {
+		wait := max(time.Duration(0), time.Duration(delayMs)*time.Millisecond) + backgroundGrace
+		b.armTimerLocked(wait)
+	}
+	b.mu.Unlock()
+
+	if !needPower {
+		return
+	}
+	release := keepRunning("Pomori timer")
+	b.mu.Lock()
+	b.acquiringPower = false
+	if b.armed && b.releasePower == nil {
+		b.releasePower = release
+		release = nil
+	}
+	b.mu.Unlock()
+	if release != nil {
+		release()
+	}
+}
+
+// Cancel disarms any pending native reminder and releases power assertions.
+func (b *Bell) Cancel(page string, opSeq uint64) {
+	b.mu.Lock()
+	if !b.acceptOpLocked(page, opSeq, false) {
+		b.mu.Unlock()
+		return
+	}
+	release := b.disarmLocked()
+	b.mu.Unlock()
+	if release != nil {
+		release()
+	}
+}
+
+// Finished delivers a reminder for token at most once, deduplicating against the native fallback.
+func (b *Bell) Finished(token string, focus, sound bool) error {
+	b.mu.Lock()
+	if token != "" && token == b.rungToken {
+		done := b.rungDone
+		var release func()
+		if b.token == token {
+			release = b.disarmLocked()
+		}
+		b.mu.Unlock()
+		if release != nil {
+			release()
+		}
+		if done != nil {
+			<-done
+		}
+		b.mu.Lock()
+		var err error
+		if b.rungToken == token {
+			err = b.rungErr
+			b.rungErr = nil
+		}
+		b.mu.Unlock()
+		return err
+	}
+	var release func()
+	if token == "" || b.token == token {
+		release = b.disarmLocked()
+	}
+	if token != "" {
+		b.rungToken = token
+		b.rungErr = nil
+		b.rungDone = nil
+	}
+	notify := b.notify
+	b.mu.Unlock()
+	if release != nil {
+		release()
+	}
+	if notify == nil {
+		return nil
+	}
+	return notify(focus, sound)
+}
+
+func (b *Bell) setAsleep(asleep bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.asleep = asleep
+	if asleep {
+		b.stopTimerLocked()
+		return
+	}
+	if !b.armed {
+		return
+	}
+	now := time.Now
+	if b.now != nil {
+		now = b.now
+	}
+	rem := time.Duration(b.deadlineMs-now().UnixMilli()) * time.Millisecond
+	wait := max(time.Duration(0), rem) + backgroundGrace
+	b.armTimerLocked(wait)
+}
+
+func (b *Bell) armTimerLocked(wait time.Duration) {
+	b.stopTimerLocked()
+	seq := b.timerSeq
+	after := time.AfterFunc
+	if b.afterFunc != nil {
+		after = b.afterFunc
+	}
+	b.timer = after(wait, func() { b.fire(seq) })
+}
+
+func (b *Bell) stopTimerLocked() {
+	b.timerSeq++
+	if b.timer != nil {
+		b.timer.Stop()
+		b.timer = nil
+	}
+}
+
+func (b *Bell) disarmLocked() func() {
+	b.stopTimerLocked()
+	b.armed = false
+	release := b.releasePower
+	b.releasePower = nil
+	return release
+}
+
+func (b *Bell) fire(seq uint64) {
+	b.mu.Lock()
+	if b.timerSeq != seq || !b.armed || b.asleep {
+		b.mu.Unlock()
+		return
+	}
+	token, focus, sound := b.token, b.focus, b.sound
+	done := make(chan struct{})
+	b.rungToken = token
+	b.rungErr = nil
+	b.rungDone = done
+	release := b.disarmLocked()
+	notify := b.notify
+	b.mu.Unlock()
+
+	if release != nil {
+		release()
+	}
+	var err error
+	if notify != nil {
+		err = notify(focus, sound)
+	}
+	if err != nil {
+		log.Printf("deliver background reminder: %v", err)
+	}
+
+	b.mu.Lock()
+	if b.rungToken == token {
+		b.rungErr = err
+	}
+	close(done)
+	b.mu.Unlock()
+}
+
 func main() {
+	bell := newBell()
 	mygo.App.SetName("Pomori")
-	mygo.Bind(Bell{})
+	mygo.Bind(bell)
 	mygo.BindWindowControls()
 	mygo.App.WhenReady(func() {
 		opts := mygo.WindowOptions{
 			Title: "Pomori", URL: "/", Width: 820, Height: 800,
 			MinWidth: 360, MinHeight: 560, BackgroundColor: "#a6d6ff",
-			Page: mygo.PageOptions{BackgroundThrottling: mygo.ThrottlingOff},
 		}
 		if runtime.GOOS == "darwin" {
 			opts.TitleBarStyle = mygo.TitleBarHiddenInset
 			opts.TrafficLightPosition = &mygo.Point{X: 19, Y: 27}
 		}
 		win := mygo.NewWindow(opts)
-		mygo.Power.OnSuspend(func() { sendPowerState(true) })
-		mygo.Power.OnResume(func() { sendPowerState(false) })
+		mygo.Power.OnSuspend(func() {
+			bell.setAsleep(true)
+			sendPowerState(true)
+		})
+		mygo.Power.OnResume(func() {
+			bell.setAsleep(false)
+			sendPowerState(false)
+		})
 		mygo.App.OnNotificationClick(func(string) {
 			win.Restore()
 			win.Show()

@@ -28,7 +28,7 @@ export function sessionClock(timer, save) {
     } else if (Math.abs(next - offset) >= 1000) {
       timer.session.deadline += Math.round(next - offset)
       offset = next
-      save()
+      save(wall)
     }
     return wall
   }

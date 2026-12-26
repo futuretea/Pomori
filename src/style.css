@@ -251,3 +251,5 @@ nav [aria-pressed=true] svg:not(.fruit) { color: var(--deep); }
   *, *::before, *::after { transition-duration: 0s !important; animation: none !important; }
 }
 .still *, .still *::before, .still *::after { animation: none !important; transition-duration: 0s !important; }
+.paused :is(.puff, .drift, .trinkets img),
+body:has(dialog[open]) :is(.puff, .drift, .trinkets img) { animation-play-state: paused !important; }
