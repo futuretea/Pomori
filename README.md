@@ -1,4 +1,4 @@
-# pomodoro-timer
+# Pomori
 
 **Pomori** 是用 MyGo 制作的桌面番茄钟。应用内置字体和画面，不需要账号或网络连接。
 
