@@ -91,6 +91,7 @@
   .east { right: -5%; }
 }
 @media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; }
   body {
     color: var(--ink);
     --ink: #f4f9ff;

@@ -1,57 +1,64 @@
 # Pomori
 
-**Pomori** 是用 [MyGo](https://github.com/egoist/mygo) 制作的离线桌面番茄钟。应用内置字体与预渲染 3D 小番茄画面，无需账号或网络连接。
+English | [简体中文](README.zh-CN.md)
 
-## 安装
+**Pomori** is an offline desktop Pomodoro timer built with [MyGo](https://github.com/egoist/mygo). Fonts and pre-rendered 3D tomato visuals are bundled inside the app—no account or internet connection required.
 
-前往 [Releases](https://github.com/futuretea/Pomori/releases) 下载对应平台安装包（所有产物校验值见 `SHA256SUMS.txt`）：
+## Installation
 
-- **macOS（Apple Silicon / Intel 通用）**：下载 `.dmg` 后将 `Pomori.app` 拖入「应用程序」。发布包未做 Apple 公证，如系统提示无法验证开发者，请在「系统设置 → 隐私与安全性」中点击「仍要打开」，或在终端执行：
+Download the package for your platform from [Releases](https://github.com/futuretea/Pomori/releases) (SHA-256 checksums are in `SHA256SUMS.txt`):
+
+- **macOS (Universal: Apple Silicon + Intel)**: Download the `.dmg` and drag `Pomori.app` into **Applications**. Release builds are not Apple-notarized; if Gatekeeper reports an unverified developer, click **Open Anyway** in **System Settings → Privacy & Security**, or run:
   ```sh
   xattr -dr com.apple.quarantine /Applications/Pomori.app
   ```
-- **Windows（x64）**：解压 `*-windows-amd64.zip` 后运行 `Pomori.exe`（需系统自带或已安装 WebView2 Runtime）。
-- **Linux（x64）**：按发行版选用 `.deb`、`.rpm` 或 `.tar.gz`（需系统安装 WebKitGTK）。
+- **Windows (x64)**: Extract `*-windows-amd64.zip` and run `Pomori.exe` (requires WebView2 Runtime).
+- **Linux (x64)**: Choose `.deb`, `.rpm`, or `.tar.gz` for your distribution (requires WebKitGTK).
 
-> 注：Windows 与 Linux 安装包由 macOS 交叉编译生成，未在对应系统做实机运行验证。
+> Note: Windows and Linux packages are cross-compiled from macOS and have not been verified on native hardware.
 
-## 功能与使用
+## Features & Usage
 
-- **计时节奏**：点击「开始专注」或按空格键开始，再按一次暂停。默认专注 25 分钟、短休息 5 分钟，每完成 4 个番茄安排 15 分钟长休息；到点后自动切换模式，等待准备好再开始下一段。正在计时或已暂停时，重置、跳过或切换模式会弹出确认，且不计入统计。
-- **工具栏与设置**：右上角可开关到点提示音、查看今日及最近 7 天专注统计、调整各模式时长（1–90 分钟，不影响当前正在计时或已暂停的时段），以及开关「窗口置顶」与「减少动态效果」。界面自动跟随系统浅色 / 深色外观。
-- **后台提醒与可靠性**：计时期间由 Go 侧原生定时器与保活机制兜底，窗口最小化、隐藏或被遮挡节流时仍可按时发送桌面通知、提示音和 macOS Dock 弹跳提醒（点击通知可恢复并聚焦窗口；macOS 首次发送通知时会请求授权）。兼容系统休眠唤醒与系统时钟调整；退出应用期间不发通知，重新打开会按截止时间恢复或结算。
-- **本机存储与互动**：进度和统计仅保存在本机。移动鼠标时小番茄会随指针转头并产生分层视差，点击它可以打招呼；窗口隐藏或开启「减少动态效果」（应用内或系统级）时会暂停动效并释放离屏转头图像以降低资源占用。
+- **Focus & break rhythm**: Click **Start Focus** or press `Space` to start or pause. Defaults are 25 min focus, 5 min short break, and a 15 min long break after every 4 completed pomodoros. Modes switch automatically on completion and wait for you to start the next session. Resetting, skipping, or switching modes mid-session prompts for confirmation and does not count toward stats.
+- **Toolbar & settings**: Toggle completion sound, view today's and last 7 days' focus stats, customize durations (1–90 min without affecting an active or paused session), switch language, toggle **Always on top**, and enable **Reduce motion**. Light and dark themes follow the system appearance automatically.
+- **Multilingual support**: Supports **English**, **简体中文**, **繁體中文**, and **日本語**. Follows your system language by default and can be changed anytime in **Settings**—UI, desktop notifications, and native menus stay in sync.
+- **Reliable background reminders**: Native Go timers and power assertions back up active sessions so desktop notifications, system sound, and macOS Dock bounce fire on time even when the window is minimized, hidden, or throttled (clicking a notification restores and focuses the window; macOS may request notification permission on first alert). Handles system sleep/wake and wall-clock adjustments gracefully; no alerts fire while the app is quit, and reopening restores or settles sessions by their original deadline.
+- **Local-only & low power**: All progress and history stay on your device. The 3D tomato tracks pointer movement with layered parallax and greets you on click; hiding the window or enabling **Reduce motion** (in-app or system-wide) pauses animations and releases offscreen turn frames to save memory and battery.
 
-## 开发与构建
+## Development & Build
 
-需要 Go 1.27.3+、Node.js 22.12+ 与 npm。仓库中的 `.tool-versions` 使用本机已有的 Go 1.26.10 引导，Go 默认会按 `go.mod` 自动获取所需工具链。
+Requires Go 1.27.3+, Node.js 22.12+, and npm. The repository's `.tool-versions` bootstraps with Go 1.26.10, and Go automatically downloads the toolchain declared in `go.mod`.
 
 ```sh
 npm ci
-npm start       # 启动 MyGo 桌面开发窗口
-npm run build   # 为当前平台构建离线应用（跳过 DMG）
+npm start       # Launch the MyGo desktop dev window
+npm run build   # Build the offline desktop app for the current platform (skips DMG)
 ```
 
-在 Apple Silicon Mac 上，本地构建输出为 `build/darwin-arm64/Pomori.app`（`open build/darwin-arm64/Pomori.app`），未做 Apple 公证。`npm run dev` 仅在浏览器预览前端页面（`http://127.0.0.1:5173`），不包含原生通知、提示音、后台提醒和窗口置顶。
+On Apple Silicon Macs, the local build outputs `build/darwin-arm64/Pomori.app` (`open build/darwin-arm64/Pomori.app`) and is not Apple-notarized. `npm run dev` serves the web frontend only (`http://127.0.0.1:5173`), without native notifications, sound, background reminders, or always-on-top.
 
-如需生成安装包或交叉编译多平台，可直接使用 `go tool mygo build`：
+To generate installers or cross-compile for multiple platforms, invoke `go tool mygo build` directly:
 
 ```sh
 go tool mygo build -platform darwin/universal,linux/amd64,windows/amd64
 ```
 
-### 测试与检查
+### Tests & Checks
 
 ```sh
-npm test          # 前端计时器、场景与应用单测
-go test ./...     # Go 原生后台提醒与休眠/并发单测
+npm test                 # Frontend timer, scene, i18n, and app unit tests
+go test ./...            # Go native background reminder, locale, and concurrency tests
 go vet ./...
+go tool mygo i18n check  # Validate all locale catalogs
 go tool mygo vet
 ```
 
-## 项目结构与资源
+After editing files under `locales/`, run `go tool mygo generate` to refresh `locales/catalog_gen.go`.
 
-- `main.go`：MyGo 桌面窗口配置、电源休眠监听与 Go 侧后台提醒（`Bell`）。
-- `src/`：前端计时器（`timer.js`）、应用状态与统计（`app.js`）、后台提醒桥接（`alarm.js`）、交互场景与按需图像解码（`scene.js`）及样式。
-- `artwork/Pomori.blend`：角色原始 3D 模型（Blender 4.5）；应用运行时使用 `public/art/` 中的多角度 WebP 预渲染图与分层视差，不依赖 Blender。
-- 内置字体为 `@fontsource-variable/nunito`，许可见 [public/Nunito-LICENSE.txt](public/Nunito-LICENSE.txt)。
+## Project Structure & Assets
+
+- `main.go`: MyGo window setup, power suspend/resume hooks, native background reminders (`Bell`), and locale service (`Locale`).
+- `locales/`: Shared message catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`) and MyGo-generated Go accessors (`catalog_gen.go`).
+- `src/`: Frontend timer (`timer.js`), app state and stats (`app.js`), localization (`i18n.js`), native alarm bridge (`alarm.js`), parallax scene and on-demand image decoding (`scene.js`), and styles.
+- `artwork/Pomori.blend`: Original 3D character source (Blender 4.5). Runtime uses multi-angle WebP renders under `public/art/` and does not require Blender.
+- Bundled font: `@fontsource-variable/nunito` (license in [public/Nunito-LICENSE.txt](public/Nunito-LICENSE.txt)).

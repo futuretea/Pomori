@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -45,17 +45,17 @@
     <header>
       <div class="brand"><svg class="fruit"><use href="#tomato"/></svg>Pomori</div>
       <div class="tools">
-        <button id="volume" aria-label="到点提示音" aria-pressed="true"><svg><use href="#sound"/></svg></button>
-        <button id="stats" aria-label="专注统计" title="专注统计"><svg><use href="#chart"/></svg></button>
-        <button id="settings" aria-label="设置" title="设置"><svg><use href="#gear"/></svg></button>
+        <button id="volume" aria-label="Completion sound" aria-pressed="true"><svg><use href="#sound"/></svg></button>
+        <button id="stats" aria-label="Focus Stats" title="Focus Stats"><svg><use href="#chart"/></svg></button>
+        <button id="settings" aria-label="Settings" title="Settings"><svg><use href="#gear"/></svg></button>
       </div>
     </header>
     <main>
-      <nav aria-label="计时模式">
+      <nav aria-label="Timer mode">
         <div class="selection"></div>
-        <button data-kind="focus" aria-pressed="true"><svg class="fruit"><use href="#tomato"/></svg>专注</button>
-        <button data-kind="short" aria-pressed="false"><svg><use href="#tea"/></svg>短休息</button>
-        <button data-kind="long" aria-pressed="false"><svg><use href="#moon"/></svg>长休息</button>
+        <button data-kind="focus" aria-pressed="true"><svg class="fruit"><use href="#tomato"/></svg><span>Focus</span></button>
+        <button data-kind="short" aria-pressed="false"><svg><use href="#tea"/></svg><span>Short Break</span></button>
+        <button data-kind="long" aria-pressed="false"><svg><use href="#moon"/></svg><span>Long Break</span></button>
       </nav>
       <div class="stage">
         <div class="trinkets" aria-hidden="true">
@@ -64,42 +64,46 @@
           <img class="note single" src="/art/note.webp" alt="">
           <img class="note double" src="/art/duet.webp" alt="">
         </div>
-        <button id="buddy" aria-label="和小番茄打招呼">
+        <button id="buddy" aria-label="Say hi to Pomori">
           <span class="drift">
-            <img src="/art/open.webp" alt="戴着耳机，坐在云上的小番茄" draggable="false">
+            <img id="buddy-img" src="/art/open.webp" alt="A little tomato wearing headphones, sitting on a cloud" draggable="false">
             <img class="sleep" src="/art/closed.webp" alt="" draggable="false">
           </span>
         </button>
       </div>
-      <div id="clock" role="timer" aria-label="25 分钟"><span>25</span><i>:</i><span>00</span></div>
+      <div id="clock" role="timer" aria-label="25 min 0 sec"><span>25</span><i>:</i><span>00</span></div>
       <div class="cycle"><div id="marks"></div><span id="round"></span></div>
       <div class="controls">
-        <button id="resetTimer" class="round-button" title="重置计时" aria-label="重置计时"><svg><use href="#reset"/></svg></button>
-        <button id="toggle" class="primary" title="空格键开始或暂停"><svg><use href="#play"/></svg><span>开始专注</span></button>
-        <button id="skip" class="round-button" title="跳过当前时段" aria-label="跳过当前时段"><svg><use href="#next"/></svg></button>
+        <button id="resetTimer" class="round-button" title="Reset timer" aria-label="Reset timer"><svg><use href="#reset"/></svg></button>
+        <button id="toggle" class="primary" title="Press Space to start or pause"><svg><use href="#play"/></svg><span>Start Focus</span></button>
+        <button id="skip" class="round-button" title="Skip session" aria-label="Skip session"><svg><use href="#next"/></svg></button>
       </div>
-      <button id="today" title="查看专注统计"><svg><use href="#chart"/></svg>今日专注 <b>0</b> 分钟</button>
+      <button id="today" title="View focus stats"><svg><use href="#chart"/></svg><span class="today-text"><span id="today-before">Today · </span><b>0</b><span id="today-after"> min</span></span></button>
     </main>
     <div id="notice" role="status"></div>
     <dialog id="preferences" aria-labelledby="settings-title">
       <form id="options">
-        <div class="dialog-head"><h2 id="settings-title">设置</h2><button type="button" class="close" aria-label="关闭设置"><svg><use href="#x"/></svg></button></div>
-        <fieldset><legend>计时时长（分钟）</legend><div id="lengths"></div></fieldset>
-        <p id="settings-note">时长可设为 1 到 90 分钟。</p>
-        <label class="switch-row" id="pinRow">窗口置顶<input id="pin" type="checkbox" role="switch"></label>
-        <label class="switch-row">减少动态效果<input id="still" type="checkbox" role="switch"></label>
-        <button class="primary save" type="submit">保存设置</button>
+        <div class="dialog-head"><h2 id="settings-title">Settings</h2><button type="button" class="close" aria-label="Close settings"><svg><use href="#x"/></svg></button></div>
+        <fieldset><legend id="durations-legend">Durations (minutes)</legend><div id="lengths"></div></fieldset>
+        <p id="settings-note">Set durations from 1 to 90 minutes.</p>
+        <label class="select-row" for="language"><span id="language-label">Language</span><select id="language"></select></label>
+        <label class="switch-row" id="pinRow"><span id="pin-label">Always on top</span><input id="pin" type="checkbox" role="switch"></label>
+        <label class="switch-row"><span id="still-label">Reduce motion</span><input id="still" type="checkbox" role="switch"></label>
+        <button class="primary save" id="save-settings" type="submit">Save</button>
       </form>
     </dialog>
     <dialog id="history" aria-labelledby="stats-title">
-      <div class="dialog-head"><h2 id="stats-title">专注统计</h2><button class="close" aria-label="关闭统计"><svg><use href="#x"/></svg></button></div>
-      <div class="summary"><div>今日专注<p><strong id="minutes"></strong> 分钟</p></div><div>完成番茄<p><strong id="count"></strong> 个</p></div></div>
-      <h3>近七天 · 分钟</h3><div id="week"></div>
-      <p class="caption">只统计完整结束的专注时段</p>
+      <div class="dialog-head"><h2 id="stats-title">Focus Stats</h2><button class="close" aria-label="Close stats"><svg><use href="#x"/></svg></button></div>
+      <div class="summary">
+        <div><span id="today-label">Today's Focus</span><p><span id="minutes-before"></span><strong id="minutes"></strong><span id="minutes-after"> min</span></p></div>
+        <div><span id="completed-label">Pomodoros</span><p><span id="count-before"></span><strong id="count"></strong><span id="count-after"></span></p></div>
+      </div>
+      <h3 id="week-title">Last 7 Days · min</h3><div id="week"></div>
+      <p class="caption" id="stats-caption">Only completed focus sessions are counted</p>
     </dialog>
     <dialog id="confirm" aria-labelledby="prompt">
-      <h2 id="prompt"></h2><p>当前计时进度将清零，不计入今日统计。</p>
-      <form method="dialog" class="choices"><button value="cancel">取消</button><button value="ok" id="accept"></button></form>
+      <h2 id="prompt"></h2><p id="confirm-body">Current progress will be cleared and won't be counted toward today's stats.</p>
+      <form method="dialog" class="choices"><button id="cancel-confirm" value="cancel">Cancel</button><button value="ok" id="accept"></button></form>
     </dialog>
     <script type="module" src="/src/app.js"></script>
   </body>

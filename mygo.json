@@ -7,5 +7,9 @@
   "buildCommand": "npm run build:web",
   "frontendDist": "dist",
   "bindings": "build/mygo.ts",
-  "out": "build"
+  "out": "build",
+  "i18n": {
+    "dir": "locales",
+    "source": "en"
+  }
 }

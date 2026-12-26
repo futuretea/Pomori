@@ -1,6 +1,6 @@
 dialog {
   width: min(400px, 91vw);
-  padding: 27px;
+  padding: 24px;
   color: var(--ink);
   background: var(--face);
   border: 0;
@@ -10,15 +10,23 @@ dialog {
 dialog[open] { animation: appear .25s var(--ease); }
 dialog::backdrop { background: #16325845; backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); }
 @keyframes appear { from { transform: translateY(10px) scale(.965); opacity: 0; } }
-.dialog-head, .switch-row { justify-content: space-between; }
-.dialog-head { margin-bottom: 22px; }
+.dialog-head, .switch-row, .select-row { justify-content: space-between; }
+.dialog-head { margin-bottom: 18px; }
 h2 { font-size: 21px; font-weight: 750; }
 .close { font-size: 20px; background: var(--soft); border-radius: 50%; width: 34px; height: 34px; }
 .close:hover { color: var(--deep); }
 fieldset { border: 0; padding: 0; }
 legend, h3 { font-size: 15px; padding: 0; margin-bottom: 12px; font-weight: 700; }
 #lengths, .summary, #week, .choices { display: flex; gap: 10px; }
-#lengths label { flex: 1; min-width: 0; color: var(--muted); font-size: 14px; }
+#lengths label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 14px;
+}
 #lengths input {
   display: block;
   width: 100%;
@@ -33,8 +41,30 @@ legend, h3 { font-size: 15px; padding: 0; margin-bottom: 12px; font-weight: 700;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
-#settings-note, .caption { font-size: 13px; color: var(--muted); margin: 12px 0 22px; }
-.switch-row { display: flex; align-items: center; cursor: pointer; padding: 12px 0; font-size: 15px; }
+#settings-note, .caption { font-size: 13px; color: var(--muted); margin: 10px 0 14px; }
+.select-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0 8px;
+  font-size: 15px;
+}
+.select-row select {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--soft);
+  border: 0;
+  border-radius: 12px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.select-row select option {
+  background: var(--face);
+  color: var(--ink);
+}
+.switch-row { display: flex; align-items: center; cursor: pointer; padding: 10px 0; font-size: 15px; }
 .switch-row input {
   cursor: pointer;
   appearance: none;
@@ -59,12 +89,12 @@ legend, h3 { font-size: 15px; padding: 0; margin-bottom: 12px; font-weight: 700;
 }
 .switch-row input:checked { background: #218579; }
 .switch-row input:checked::before { transform: translateX(18px); }
-.save { width: 100%; margin: 17px 0 5px; }
+.save { width: 100%; margin: 14px 0 2px; }
 .summary { margin-bottom: 24px; }
 .summary div { flex: 1; border-radius: 18px; background: var(--soft); padding: 14px; font-size: 14px; color: var(--muted); }
 .summary strong { font-size: 30px; color: var(--ink); letter-spacing: -.03em; font-weight: 850; }
 #week { font-size: 13px; color: var(--muted); align-items: flex-end; height: 156px; gap: 4px; }
-#week div { display: grid; justify-items: center; gap: 8px; flex: 1; }
+#week div { display: grid; justify-items: center; gap: 8px; flex: 1; min-width: 0; }
 #week i { width: 55%; background: #8cbfe5; border-radius: 7px; }
 #week div:last-child i, #accept { background: var(--accent); }
 .caption { text-align: center; margin: 24px 0 0; }

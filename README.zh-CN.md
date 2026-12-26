@@ -1,0 +1,64 @@
+# Pomori
+
+[English](README.md) | 简体中文
+
+**Pomori** 是用 [MyGo](https://github.com/egoist/mygo) 制作的离线桌面番茄钟。应用内置字体与预渲染 3D 小番茄画面，无需账号或网络连接。
+
+## 安装
+
+前往 [Releases](https://github.com/futuretea/Pomori/releases) 下载对应平台安装包（所有产物校验值见 `SHA256SUMS.txt`）：
+
+- **macOS（Apple Silicon / Intel 通用）**：下载 `.dmg` 后将 `Pomori.app` 拖入「应用程序」。发布包未做 Apple 公证，如系统提示无法验证开发者，请在「系统设置 → 隐私与安全性」中点击「仍要打开」，或在终端执行：
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/Pomori.app
+  ```
+- **Windows（x64）**：解压 `*-windows-amd64.zip` 后运行 `Pomori.exe`（需系统自带或已安装 WebView2 Runtime）。
+- **Linux（x64）**：按发行版选用 `.deb`、`.rpm` 或 `.tar.gz`（需系统安装 WebKitGTK）。
+
+> 注：Windows 与 Linux 安装包由 macOS 交叉编译生成，未在对应系统做实机运行验证。
+
+## 功能与使用
+
+- **计时节奏**：点击「开始专注」或按空格键开始，再按一次暂停。默认专注 25 分钟、短休息 5 分钟，每完成 4 个番茄安排 15 分钟长休息；到点后自动切换模式，等待准备好再开始下一段。正在计时或已暂停时，重置、跳过或切换模式会弹出确认，且不计入统计。
+- **工具栏与设置**：右上角可开关到点提示音、查看今日及最近 7 天专注统计、调整各模式时长（1–90 分钟，不影响当前正在计时或已暂停的时段）、切换应用语言，以及开关「窗口置顶」与「减少动态效果」。界面自动跟随系统浅色 / 深色外观。
+- **多语言支持**：内置 **English**、**简体中文**、**繁體中文**、**日本語**。默认跟随系统语言，也可在「设置」中随时切换，应用界面、桌面通知与原生菜单同步生效。
+- **后台提醒与可靠性**：计时期间由 Go 侧原生定时器与保活机制兜底，窗口最小化、隐藏或被遮挡节流时仍可按时发送桌面通知、提示音和 macOS Dock 弹跳提醒（点击通知可恢复并聚焦窗口；macOS 首次发送通知时会请求授权）。兼容系统休眠唤醒与系统时钟调整；退出应用期间不发通知，重新打开会按截止时间恢复或结算。
+- **本机存储与互动**：进度和统计仅保存在本机。移动鼠标时小番茄会随指针转头并产生分层视差，点击它可以打招呼；窗口隐藏或开启「减少动态效果」（应用内或系统级）时会暂停动效并释放离屏转头图像以降低资源占用。
+
+## 开发与构建
+
+需要 Go 1.27.3+、Node.js 22.12+ 与 npm。仓库中的 `.tool-versions` 使用本机已有的 Go 1.26.10 引导，Go 默认会按 `go.mod` 自动获取所需工具链。
+
+```sh
+npm ci
+npm start       # 启动 MyGo 桌面开发窗口
+npm run build   # 为当前平台构建离线应用（跳过 DMG）
+```
+
+在 Apple Silicon Mac 上，本地构建输出为 `build/darwin-arm64/Pomori.app`（`open build/darwin-arm64/Pomori.app`），未做 Apple 公证。`npm run dev` 仅在浏览器预览前端页面（`http://127.0.0.1:5173`），不包含原生通知、提示音、后台提醒和窗口置顶。
+
+如需生成安装包或交叉编译多平台，可直接使用 `go tool mygo build`：
+
+```sh
+go tool mygo build -platform darwin/universal,linux/amd64,windows/amd64
+```
+
+### 测试与检查
+
+```sh
+npm test                 # 前端计时器、场景、多语言与应用单测
+go test ./...            # Go 原生后台提醒、语言服务与休眠/并发单测
+go vet ./...
+go tool mygo i18n check  # 校验多语言词条一致性
+go tool mygo vet
+```
+
+修改 `locales/` 下的词条文件后，运行 `go tool mygo generate` 以更新 `locales/catalog_gen.go`。
+
+## 项目结构与资源
+
+- `main.go`：MyGo 桌面窗口配置、电源休眠监听、Go 侧后台提醒（`Bell`）与语言服务（`Locale`）。
+- `locales/`：前后端共享多语言词条（`en`、`zh-Hans`、`zh-Hant`、`ja`）及 `mygo generate` 生成的 Go 访问器（`catalog_gen.go`）。
+- `src/`：前端计时器（`timer.js`）、应用状态与统计（`app.js`）、多语言控制（`i18n.js`）、后台提醒桥接（`alarm.js`）、交互场景与按需图像解码（`scene.js`）及样式。
+- `artwork/Pomori.blend`：角色原始 3D 模型（Blender 4.5）；应用运行时使用 `public/art/` 中的多角度 WebP 预渲染图与分层视差，不依赖 Blender。
+- 内置字体为 `@fontsource-variable/nunito`，许可见 [public/Nunito-LICENSE.txt](public/Nunito-LICENSE.txt)。

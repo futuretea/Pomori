@@ -3,9 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/i18n"
+	"pomori/locales"
 )
 
 type fakeClock struct {
@@ -333,5 +337,97 @@ func TestBellCancelWhileAcquiringPowerReleasesAssertion(t *testing.T) {
 	h.mu.Unlock()
 	if acquires != 1 || releases != 1 {
 		t.Fatalf("power assertions = (%d, %d), want (1, 1)", acquires, releases)
+	}
+}
+
+func TestNotificationBodyByLocale(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+
+	wantLangs := []string{"en", "ja", "zh-Hans", "zh-Hant"}
+	gotLangs := slices.Clone(locales.Catalog.Languages())
+	slices.Sort(gotLangs)
+	if !slices.Equal(gotLangs, wantLangs) {
+		t.Fatalf("catalog languages = %v, want %v", gotLangs, wantLangs)
+	}
+
+	cases := []struct {
+		locale string
+		focus  string
+		rest   string
+	}{
+		{"en", "Focus complete. Time for a break.", "Break is over. Ready for the next focus session."},
+		{"zh-Hans", "专注完成，休息一下吧。", "休息结束，准备好再开始下一轮专注。"},
+		{"zh-Hant", "專注完成，休息一下吧。", "休息結束，準備好再開始下一輪專注。"},
+		{"ja", "集中お疲れさまでした。少し休憩しましょう。", "休憩が終わりました。次の集中を始めましょう。"},
+	}
+	for _, tc := range cases {
+		i18n.SetLocaleFunc(func() string { return tc.locale })
+		if got := notificationBody(true); got != tc.focus {
+			t.Fatalf("%s focus notification = %q, want %q", tc.locale, got, tc.focus)
+		}
+		if got := notificationBody(false); got != tc.rest {
+			t.Fatalf("%s break notification = %q, want %q", tc.locale, got, tc.rest)
+		}
+	}
+}
+
+func TestLocaleServiceValidationAndSync(t *testing.T) {
+	var events []string
+	chosen := ""
+	active := "en"
+
+	svc := &Locale{
+		chosen: func() string {
+			events = append(events, "chosen")
+			return chosen
+		},
+		current: func() string {
+			events = append(events, "current")
+			return active
+		},
+		set: func(tag string) {
+			events = append(events, "set:"+tag)
+			chosen = tag
+			if tag == "" {
+				active = "en"
+			} else {
+				active = tag
+			}
+		},
+		valid: func(tag string) bool {
+			return slices.Contains(locales.Catalog.Languages(), tag)
+		},
+	}
+
+	if got := svc.Get(); got != (LocaleState{Chosen: "", Locale: "en"}) {
+		t.Fatalf("initial Get() = %+v, want {Chosen:\"\" Locale:\"en\"}", got)
+	}
+
+	events = nil
+	got, err := svc.Set("ja")
+	if err != nil {
+		t.Fatalf("Set(ja) unexpected error: %v", err)
+	}
+	if got != (LocaleState{Chosen: "ja", Locale: "ja"}) {
+		t.Fatalf("Set(ja) = %+v, want {Chosen:\"ja\" Locale:\"ja\"}", got)
+	}
+	wantOrder := []string{"set:ja", "chosen", "current"}
+	if !slices.Equal(events, wantOrder) {
+		t.Fatalf("Set(ja) call order = %v, want %v", events, wantOrder)
+	}
+
+	if got, err = svc.Set(""); err != nil || got != (LocaleState{Chosen: "", Locale: "en"}) {
+		t.Fatalf("Set(\"\") = (%+v, %v), want ({Chosen:\"\" Locale:\"en\"}, nil)", got, err)
+	}
+
+	events = nil
+	if _, err := svc.Set("fr"); err == nil {
+		t.Fatal("Set(fr) expected error for unsupported locale")
+	}
+	if _, err := svc.Set("not a tag"); err == nil {
+		t.Fatal("Set(invalid) expected error for invalid locale")
+	}
+	if len(events) != 0 {
+		t.Fatalf("rejected Set calls invoked backend hooks: %v", events)
 	}
 }

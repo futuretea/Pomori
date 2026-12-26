@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
+	"pomori/locales"
 )
 
 const backgroundGrace = 250 * time.Millisecond
@@ -55,11 +58,14 @@ func newBell() *Bell {
 	}
 }
 
-func deliverNotification(focus, sound bool) error {
-	body := "休息结束，准备好再开始下一轮专注。"
+func notificationBody(focus bool) string {
 	if focus {
-		body = "专注完成，休息一下吧。"
+		return locales.NotifyFocus()
 	}
+	return locales.NotifyBreak()
+}
+
+func deliverNotification(focus, sound bool) error {
 	if sound {
 		mygo.Shell.Beep()
 	}
@@ -68,7 +74,7 @@ func deliverNotification(focus, sound bool) error {
 	}
 	if mygo.NotificationsSupported() {
 		return mygo.NewNotification(mygo.NotificationOptions{
-			Title: "Pomori", Body: body, Silent: true,
+			Title: "Pomori", Body: notificationBody(focus), Silent: true,
 		}).Show()
 	}
 	return nil
@@ -292,10 +298,57 @@ func (b *Bell) fire(seq uint64) {
 	b.mu.Unlock()
 }
 
+// LocaleState reports the user's chosen language override and the active app locale.
+type LocaleState struct {
+	Chosen string `json:"chosen"`
+	Locale string `json:"locale"`
+}
+
+// Locale exposes application language selection to the frontend.
+type Locale struct {
+	mu      sync.Mutex
+	chosen  func() string
+	current func() string
+	set     func(string)
+	valid   func(string) bool
+}
+
+func newLocale() *Locale {
+	return &Locale{
+		chosen:  mygo.App.ChosenLocale,
+		current: mygo.App.Locale,
+		set:     mygo.App.SetLocale,
+		valid: func(tag string) bool {
+			return slices.Contains(locales.Catalog.Languages(), tag)
+		},
+	}
+}
+
+// Get returns the saved locale override ("" for system default) and active locale.
+func (l *Locale) Get() LocaleState {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return LocaleState{Chosen: l.chosen(), Locale: l.current()}
+}
+
+// Set updates the persisted locale override ("", or one of the app's supported tags).
+func (l *Locale) Set(tag string) (LocaleState, error) {
+	if tag != "" && !l.valid(tag) {
+		return LocaleState{}, fmt.Errorf("unsupported locale: %q", tag)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.set(tag)
+	// ChosenLocale synchronizes with the main thread after SetLocale completes.
+	chosen := l.chosen()
+	return LocaleState{Chosen: chosen, Locale: l.current()}, nil
+}
+
 func main() {
 	bell := newBell()
 	mygo.App.SetName("Pomori")
 	mygo.Bind(bell)
+	mygo.Bind(newLocale())
 	mygo.BindWindowControls()
 	mygo.App.WhenReady(func() {
 		opts := mygo.WindowOptions{

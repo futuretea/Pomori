@@ -1,4 +1,4 @@
-export const modes = { focus: '专注', short: '短休息', long: '长休息' }
+export const modeKeys = ['focus', 'short', 'long']
 
 export function dayKey(date) {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`

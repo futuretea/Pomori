@@ -1,5 +1,6 @@
-import { createTimer, dayKey, finishDue, lastWeek, modes, remaining, selectMode, sessionClock, skip, toggleTimer } from './timer.js'
+import { createTimer, dayKey, finishDue, lastWeek, modeKeys, remaining, selectMode, sessionClock, skip, toggleTimer } from './timer.js'
 import { createAlarm } from './alarm.js'
+import { applyDocumentLocale, createLocaleController, modeLabel, supportedLocales, toggleLabelKey, weekdayLabel } from './i18n.js'
 import { greet, setMotion } from './scene.js'
 
 const $ = selector => document.querySelector(selector)
@@ -26,34 +27,83 @@ const weekEl = $('#week')
 const promptEl = $('#prompt')
 const acceptEl = $('#accept')
 const settingsNote = $('#settings-note')
+const languageSelect = $('#language')
 const stillInput = $('#still')
 const pinInput = $('#pin')
 const lengthsEl = $('#lengths')
+const buddyImg = $('#buddy-img')
 const modeButtons = [...document.querySelectorAll('nav button')]
 const storageKey = 'pomori.v1'
 const desktop = window.mygo
 const alarm = createAlarm(desktop)
 let noticeTimeout, tickTimeout, midnightTimeout
-let saveWarning = ''
+let noticeKey = '', saveWarningKey = ''
+let activeConfirm = null
 let lastMM = '', lastSS = '', lastTitle = '', lastCycleKey = ''
 let lastTodayMin, lastWeekKey = ''
 const markNodes = Array.from({ length: 4 }, () => $('.brand svg').cloneNode(true))
 marksEl.replaceChildren(...markNodes)
 
-function notify(message = '') {
+const systemOption = document.createElement('option')
+systemOption.value = ''
+languageSelect.replaceChildren(systemOption, ...supportedLocales.map(({ code, label }) => {
+  const option = document.createElement('option')
+  option.value = code
+  option.textContent = label
+  return option
+}))
+
+const lengthLabels = new Map()
+for (const name of modeKeys) {
+  const label = document.createElement('label')
+  const title = document.createElement('span')
+  const input = document.createElement('input')
+  Object.assign(input, { type: 'number', name, min: 1, max: 90, required: true, inputMode: 'numeric' })
+  label.append(title, input)
+  lengthsEl.append(label)
+  lengthLabels.set(name, title)
+}
+
+const i18n = createLocaleController({
+  desktop,
+  onLocaleChange() {
+    lastMM = lastSS = lastTitle = lastCycleKey = lastWeekKey = ''
+    lastTodayMin = undefined
+    applyStaticLocale()
+    if (settings.open) updateSettingsNote()
+    if (confirm.open) renderConfirm()
+    if ((noticeKey || saveWarningKey) && noticeEl.classList.contains('visible')) renderNotice()
+    render()
+  },
+  onError: key => notify(key),
+})
+const t = (key, params) => i18n.t(key, params)
+
+function renderNotice() {
+  const message = noticeKey ? t(noticeKey) : ''
+  const warning = saveWarningKey ? t(saveWarningKey) : ''
+  noticeEl.textContent = [message, warning].filter(Boolean).join('\n')
+  if (!noticeEl.textContent) noticeEl.classList.remove('visible')
+}
+
+function notify(key = '') {
+  noticeKey = key
   const host = $('dialog[open]') ?? body
   if (noticeEl.parentNode !== host) host.append(noticeEl)
-  noticeEl.textContent = [message, saveWarning].filter(Boolean).join('\n')
+  renderNotice()
+  if (!noticeEl.textContent) return
   noticeEl.classList.add('visible')
   clearTimeout(noticeTimeout)
-  noticeTimeout = setTimeout(() => noticeEl.classList.remove('visible'), 3200)
+  noticeTimeout = setTimeout(() => {
+    noticeKey = ''
+    noticeEl.classList.remove('visible')
+  }, 3200)
 }
 
 function clearSaveWarning() {
-  if (!saveWarning) return
-  noticeEl.textContent = noticeEl.textContent.replace(saveWarning, '').trimEnd()
-  if (!noticeEl.textContent) noticeEl.classList.remove('visible')
-  saveWarning = ''
+  if (!saveWarningKey) return
+  saveWarningKey = ''
+  renderNotice()
 }
 
 function restore() {
@@ -63,10 +113,11 @@ function restore() {
     return saved ?? createTimer()
   } catch (error) {
     console.error('Cannot read local timer', error)
-    notify('无法读取本地记录，已使用默认设置')
+    notify('errReadStorage')
     return createTimer()
   }
 }
+
 const timer = restore()
 let savedHistory = JSON.stringify(timer.history)
 const clock = sessionClock(timer, wall => {
@@ -87,7 +138,7 @@ function persist(wasIdle = !timer.session) {
       // Totals cannot tell us whether two pages credited the same focus.
       // Only an idle page without local credits can adopt a new baseline.
       if (!wasIdle || JSON.stringify(timer.history) !== savedHistory) {
-        saveWarning = '统计已更新，本页未保存。\n刷新将放弃本页进度。'
+        saveWarningKey = 'warnStaleSave'
         notify()
         return
       }
@@ -100,20 +151,20 @@ function persist(wasIdle = !timer.session) {
     clearSaveWarning()
   } catch (error) {
     console.error('Cannot save timer', error)
-    saveWarning = '本地保存失败，退出后进度可能丢失'
+    saveWarningKey = 'warnSaveFailed'
     notify()
   }
 }
 
 function ring(mode, restored, token) {
   const focus = mode === 'focus'
-  notify(focus ? '专注完成，休息一下吧' : '休息结束，准备好再开始吧')
+  notify(focus ? 'toastFocusDone' : 'toastBreakDone')
   if (restored) return
   greet()
   if (desktop) {
     desktop.call('Bell.Finished', token, focus, timer.sound).catch(error => {
       console.error('Desktop notification failed', error)
-      notify('无法显示通知，请检查系统通知权限')
+      notify('errNotify')
     })
   }
 }
@@ -132,9 +183,9 @@ function renderTime(now) {
       clockSec.textContent = ss
       lastSS = ss
     }
-    clockEl.setAttribute('aria-label', `${Number(mm)} 分 ${Number(ss)} 秒`)
+    clockEl.setAttribute('aria-label', t('clockAria', { minutes: Number(mm), seconds: Number(ss) }))
   }
-  const title = `${mm}:${ss} · ${modes[timer.mode]} · Pomori`
+  const title = t('windowTitle', { time: `${mm}:${ss}`, mode: modeLabel(i18n.locale, timer.mode) })
   if (title !== lastTitle) {
     document.title = title
     lastTitle = title
@@ -146,7 +197,7 @@ function renderTime(now) {
 function renderCycle() {
   const focus = timer.mode === 'focus'
   const completed = timer.completed
-  const key = `${focus}:${completed}`
+  const key = `${i18n.locale}:${focus}:${completed}`
   if (key === lastCycleKey) return
   lastCycleKey = key
   const current = Math.max(1, completed + Number(focus))
@@ -154,7 +205,7 @@ function renderCycle() {
     const step = i + 1
     markNodes[i].setAttribute('class', step <= completed ? 'done' : step === current && focus ? 'current' : 'empty')
   }
-  roundEl.textContent = focus ? `第 ${current} / 4 轮` : `已完成 ${completed} / 4`
+  roundEl.textContent = focus ? t('roundCurrent', { current }) : t('roundDone', { completed })
 }
 
 function render(now = nowMs()) {
@@ -165,10 +216,9 @@ function render(now = nowMs()) {
   body.classList.toggle('eyes-shut', running || mode !== 'focus')
   for (const button of modeButtons) button.setAttribute('aria-pressed', button.dataset.kind === mode)
   toggleUse.setAttribute('href', running ? '#pause' : '#play')
-  const action = running ? '暂停' : session ? '继续' : '开始'
-  toggleLabel.textContent = action + (mode === 'focus' ? '专注' : '休息')
+  toggleLabel.textContent = t(toggleLabelKey(mode, session))
   volumeBtn.setAttribute('aria-pressed', String(sound))
-  volumeBtn.title = sound ? '关闭到点提示音' : '开启到点提示音'
+  volumeBtn.title = t(sound ? 'muteSound' : 'unmuteSound')
   volumeUse.setAttribute('href', sound ? '#sound' : '#mute')
   renderCycle()
   refreshDay()
@@ -180,7 +230,10 @@ function settle(now, restored = false) {
   const finished = finishDue(timer, now)
   if (!finished) return false
   const finishedToken = alarm.claimFinished()
-  if (confirm.open) confirm.close('cancel')
+  if (confirm.open) {
+    activeConfirm = null
+    confirm.close('cancel')
+  }
   persist(false)
   render(now)
   ring(finished, restored, finishedToken)
@@ -202,13 +255,21 @@ function change(action) {
   return true
 }
 
-function discard(label, action) {
+function renderConfirm() {
+  if (!activeConfirm) return
+  const { titleKey, mode, actionKey } = activeConfirm
+  promptEl.textContent = t(titleKey, mode ? { mode: modeLabel(i18n.locale, mode) } : undefined)
+  acceptEl.textContent = t(actionKey)
+}
+
+function discard(spec, action) {
   if (!timer.session) return change(action)
   if (settle(nowMs())) return
-  promptEl.textContent = `确定${label}吗？`
-  acceptEl.textContent = label
+  activeConfirm = spec
+  renderConfirm()
   confirm.returnValue = 'cancel'
   confirm.onclose = () => {
+    activeConfirm = null
     if (confirm.returnValue === 'ok') change(action)
   }
   confirm.showModal()
@@ -219,20 +280,22 @@ function startPause() {
 }
 
 toggleBtn.onclick = startPause
-$('#resetTimer').onclick = () => discard('重置计时', () => {
+$('#resetTimer').onclick = () => discard({ titleKey: 'confirmResetTitle', actionKey: 'confirmResetAction' }, () => {
   selectMode(timer, timer.mode)
   greet()
 })
-$('#skip').onclick = () => discard('跳过本段', () => skip(timer))
+$('#skip').onclick = () => discard({ titleKey: 'confirmSkipTitle', actionKey: 'confirmSkipAction' }, () => skip(timer))
 for (const button of modeButtons) {
   const mode = button.dataset.kind
   button.onclick = () => {
-    if (timer.mode !== mode) discard(`切换到${modes[mode]}`, () => selectMode(timer, mode))
+    if (timer.mode !== mode) {
+      discard({ titleKey: 'confirmSwitchTitle', mode, actionKey: 'confirmSwitchAction' }, () => selectMode(timer, mode))
+    }
   }
 }
 volumeBtn.onclick = () => {
   if (change(() => { timer.sound = !timer.sound })) {
-    notify(timer.sound ? '到点提示音已开启' : '到点提示音已关闭')
+    notify(timer.sound ? 'toastSoundOn' : 'toastSoundOff')
   }
 }
 // Tab users keep native Space activation. A mouse click shouldn't steal the shortcut.
@@ -259,7 +322,7 @@ function renderStats() {
   const days = lastWeek(now)
   const totals = days.map(date => timer.history[dayKey(date)]?.minutes ?? 0)
   const todayCount = today?.count ?? 0
-  const weekKey = `${todayKey}:${todayCount}:${totals.join(',')}`
+  const weekKey = `${i18n.locale}:${todayKey}:${todayCount}:${totals.join(',')}`
   if (weekKey === lastWeekKey) return
   lastWeekKey = weekKey
   statsMinutes.textContent = todayMin
@@ -270,7 +333,7 @@ function renderStats() {
     const bar = document.createElement('i')
     const label = document.createElement('span')
     bar.style.height = `${totals[i] * 96 / max + 4}px`
-    label.textContent = i === 6 ? '今天' : `周${'日一二三四五六'[date.getDay()]}`
+    label.textContent = i === 6 ? t('todayShort') : weekdayLabel(i18n.locale, date.getDay())
     column.append(totals[i], bar, label)
     return column
   }))
@@ -303,12 +366,12 @@ for (const dialog of [history, settings]) {
   }
 }
 
-for (const [name, title] of Object.entries(modes)) {
-  const label = document.createElement('label')
-  const input = document.createElement('input')
-  Object.assign(input, { type: 'number', name, min: 1, max: 90, required: true, inputMode: 'numeric' })
-  label.append(title, input)
-  lengthsEl.append(label)
+function updateSettingsNote() {
+  settingsNote.textContent = t(timer.session ? 'settingsNoteActive' : 'settingsNoteIdle')
+}
+
+function applyStaticLocale() {
+  applyDocumentLocale({ $, doc: document, locale: i18n.locale, modeButtons, lengthLabels, systemOption, buddyImg })
 }
 
 function pinWindow(pinned) {
@@ -316,7 +379,7 @@ function pinWindow(pinned) {
     console.error('Could not set window level', error)
     timer.pinned = !pinned
     persist()
-    notify('未能更改窗口置顶状态')
+    notify('errPin')
   })
 }
 
@@ -325,8 +388,9 @@ $('#settings').onclick = () => {
   for (const input of document.querySelectorAll('#lengths input')) input.value = timer.minutes[input.name]
   stillInput.checked = timer.still
   pinInput.checked = timer.pinned
-  settingsNote.textContent = timer.session ? '时长可设为 1 到 90 分钟，本段计时不变。' : '时长可设为 1 到 90 分钟。'
+  updateSettingsNote()
   settings.showModal()
+  i18n.syncSelect(languageSelect)
 }
 $('#options').onsubmit = event => {
   event.preventDefault()
@@ -341,11 +405,12 @@ $('#options').onsubmit = event => {
   setMotion(timer.still)
   settings.close()
   persist()
+  i18n.choose(languageSelect.value)
   render(now)
 }
 
 function showPendingWarning() {
-  if (saveWarning) notify()
+  if (saveWarningKey) notify()
 }
 
 // A covered desktop window can lose focus without becoming hidden.
@@ -372,6 +437,7 @@ desktop?.on('sleeping', sleeping => {
     tick()
   }
 })
+applyStaticLocale()
 setMotion(timer.still)
 if (desktop && timer.pinned) pinWindow(true)
 const initialNow = nowMs()
