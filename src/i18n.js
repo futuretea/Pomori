@@ -103,92 +103,110 @@ export function writeStoredLocale(choice, storage = globalThis.localStorage) {
   }
 }
 
-export function createLocaleController({ desktop, onLocaleChange, onError }) {
-  let chosen = desktop ? '' : readStoredLocale()
-  let loaded = !desktop
-  let current = desktop
-    ? resolveLocale(desktop.locale || browserLanguages())
-    : resolveLocale(chosen || browserLanguages())
-  let setSeq = 0
-  let selectDirty = false
+function createSerialQueue() {
   let queue = Promise.resolve()
-
-  function update(next) {
-    if (!next || next === current) return
-    current = next
-    onLocaleChange(current)
-  }
-
-  function enqueue(task) {
+  return task => {
     const run = queue.then(task, task)
     queue = run.catch(() => {})
     return run
   }
+}
+
+function resolveInitialLocale(desktop, chosen) {
+  if (desktop) return resolveLocale(desktop.locale || browserLanguages())
+  return resolveLocale(chosen || browserLanguages())
+}
+
+function syncDesktopSelect(ctx, select) {
+  const seqAtStart = ctx.setSeq
+  ctx.enqueue(async () => {
+    if (seqAtStart !== ctx.setSeq) return
+    const state = await ctx.desktop.call('Locale.Get')
+    if (seqAtStart !== ctx.setSeq || !state) return
+    ctx.chosen = normalizeLocale(state.chosen)
+    ctx.loaded = true
+    if (!ctx.selectDirty) select.value = ctx.chosen
+    if (state.locale) ctx.update(resolveLocale(state.locale))
+  }).catch(error => console.error('Could not read language setting', error))
+}
+
+function applyDesktopChoice(ctx, nextChoice, prevChoice, prevLoaded, seq) {
+  ctx.enqueue(async () => {
+    const state = await ctx.desktop.call('Locale.Set', nextChoice)
+    if (seq !== ctx.setSeq || !state) return
+    ctx.chosen = normalizeLocale(state.chosen)
+    ctx.loaded = true
+    if (state.locale) ctx.update(resolveLocale(state.locale))
+  }).catch(error => {
+    console.error('Could not set language', error)
+    if (seq === ctx.setSeq) {
+      ctx.chosen = prevChoice
+      ctx.loaded = prevLoaded
+    }
+    ctx.onError('errLocale')
+  })
+}
+
+function applyWebChoice(ctx, nextChoice, prevChoice) {
+  if (!writeStoredLocale(nextChoice)) {
+    ctx.chosen = prevChoice
+    ctx.onError('errLocale')
+    return
+  }
+  ctx.update(resolveLocale(nextChoice || browserLanguages()))
+}
+
+export function createLocaleController({ desktop, onLocaleChange, onError }) {
+  const initialChosen = desktop ? '' : readStoredLocale()
+  const ctx = {
+    desktop,
+    onError,
+    chosen: initialChosen,
+    loaded: !desktop,
+    current: resolveInitialLocale(desktop, initialChosen),
+    setSeq: 0,
+    selectDirty: false,
+    enqueue: createSerialQueue(),
+    update(next) {
+      if (!next || next === ctx.current) return
+      ctx.current = next
+      onLocaleChange(ctx.current)
+    },
+  }
 
   function syncSelect(select) {
-    selectDirty = false
-    select.value = chosen
-    select.onchange = () => { selectDirty = true }
-    if (!desktop) return
-    const seqAtStart = setSeq
-    enqueue(async () => {
-      if (seqAtStart !== setSeq) return
-      const state = await desktop.call('Locale.Get')
-      if (seqAtStart !== setSeq || !state) return
-      chosen = normalizeLocale(state.chosen)
-      loaded = true
-      if (!selectDirty) select.value = chosen
-      if (state.locale) update(resolveLocale(state.locale))
-    }).catch(error => console.error('Could not read language setting', error))
+    ctx.selectDirty = false
+    select.value = ctx.chosen
+    select.onchange = () => { ctx.selectDirty = true }
+    if (desktop) syncDesktopSelect(ctx, select)
   }
 
   function choose(rawChoice) {
     const nextChoice = normalizeLocale(rawChoice)
-    const changed = nextChoice !== chosen || (desktop && !loaded && selectDirty)
-    selectDirty = false
+    const changed = nextChoice !== ctx.chosen || (desktop && !ctx.loaded && ctx.selectDirty)
+    ctx.selectDirty = false
     if (!changed) return
-    const prevChoice = chosen
-    const prevLoaded = loaded
-    chosen = nextChoice
-    const seq = ++setSeq
-    if (desktop) {
-      enqueue(async () => {
-        const state = await desktop.call('Locale.Set', nextChoice)
-        if (seq !== setSeq || !state) return
-        chosen = normalizeLocale(state.chosen)
-        loaded = true
-        if (state.locale) update(resolveLocale(state.locale))
-      }).catch(error => {
-        console.error('Could not set language', error)
-        if (seq === setSeq) {
-          chosen = prevChoice
-          loaded = prevLoaded
-        }
-        onError('errLocale')
-      })
-      return
-    }
-    if (!writeStoredLocale(nextChoice)) {
-      chosen = prevChoice
-      onError('errLocale')
-      return
-    }
-    update(resolveLocale(nextChoice || browserLanguages()))
+    const prevChoice = ctx.chosen
+    const prevLoaded = ctx.loaded
+    ctx.chosen = nextChoice
+    const seq = ++ctx.setSeq
+    if (desktop) applyDesktopChoice(ctx, nextChoice, prevChoice, prevLoaded, seq)
+    else applyWebChoice(ctx, nextChoice, prevChoice)
   }
 
   desktop?.on('mygo:locale', payload => {
-    if (payload?.locale) update(resolveLocale(payload.locale))
+    if (payload?.locale) ctx.update(resolveLocale(payload.locale))
   })
   if (!desktop) {
     window.addEventListener('languagechange', () => {
-      if (!chosen) update(resolveLocale(browserLanguages()))
+      if (!ctx.chosen) ctx.update(resolveLocale(browserLanguages()))
     })
   }
 
   return {
-    get locale() { return current },
-    get chosen() { return chosen },
-    t: (key, params) => formatMessage(current, key, params),
+    get locale() { return ctx.current },
+    get chosen() { return ctx.chosen },
+    t: (key, params) => formatMessage(ctx.current, key, params),
     syncSelect,
     choose,
   }

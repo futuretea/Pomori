@@ -107,6 +107,50 @@ function loadImage(face, angle) {
   return img
 }
 
+function isLoadStale(token) {
+  return token !== loadToken || stationary()
+}
+
+async function decodeTurnImage(face, angle, token) {
+  const img = loadImage(face, angle)
+  try {
+    await img.decode()
+  } catch (error) {
+    img.src = ''
+    console.warn('Could not decode a turn frame', error)
+    return null
+  }
+  if (isLoadStale(token)) {
+    img.src = ''
+    return null
+  }
+  return img
+}
+
+async function mountPrimaryAngle(angle, face, token) {
+  const img = await decodeTurnImage(face, angle, token)
+  if (!img) return
+  const el = document.createElement('span')
+  el.className = 'pose'
+  el.style.zIndex = '0'
+  el.append(img)
+  drift.append(el)
+  poses.set(angle, { el, imgs: [img] })
+  if (selectAngle(x * 3) === angle) setPose(angle)
+}
+
+async function attachSecondaryAngle(angle, face, token) {
+  if (!poses.has(angle)) return
+  const img = await decodeTurnImage(face, angle, token)
+  const entry = img ? poses.get(angle) : null
+  if (!entry) {
+    if (img) img.src = ''
+    return
+  }
+  entry.el.append(img)
+  entry.imgs.push(img)
+}
+
 async function preload() {
   if (preloading || preloadFailed || stationary() || poses.size > 1) return
   preloading = true
@@ -117,50 +161,14 @@ async function preload() {
   try {
     // Phase 1: decode all 6 angles for the currently visible expression in parallel
     // so full turning works within ~1 frame of the first pointer movement.
-    await Promise.all(turnAngles.map(async angle => {
-      const img = loadImage(primaryFace, angle)
-      try {
-        await img.decode()
-        if (token !== loadToken || stationary()) {
-          img.src = ''
-          return
-        }
-        const el = document.createElement('span')
-        el.className = 'pose'
-        el.style.zIndex = '0'
-        el.append(img)
-        drift.append(el)
-        poses.set(angle, { el, imgs: [img] })
-        const wanted = selectAngle(x * 3)
-        if (wanted === angle) setPose(angle)
-      } catch (error) {
-        img.src = ''
-        console.warn('Could not decode a turn frame', error)
-      }
-    }))
-    if (token !== loadToken || stationary()) return
+    await Promise.all(turnAngles.map(angle => mountPrimaryAngle(angle, primaryFace, token)))
+    if (isLoadStale(token)) return
     if (poses.size === 1) {
       preloadFailed = true
       return
     }
     // Phase 2: fill in the opposite expression (for blinks / focus-break switches).
-    await Promise.all(turnAngles.map(async angle => {
-      const entry = poses.get(angle)
-      if (!entry) return
-      const img = loadImage(secondaryFace, angle)
-      try {
-        await img.decode()
-        if (token !== loadToken || stationary() || !poses.has(angle)) {
-          img.src = ''
-          return
-        }
-        entry.el.append(img)
-        entry.imgs.push(img)
-      } catch (error) {
-        img.src = ''
-        console.warn('Could not decode a turn frame', error)
-      }
-    }))
+    await Promise.all(turnAngles.map(angle => attachSecondaryAngle(angle, secondaryFace, token)))
   } finally {
     if (token === loadToken) preloading = false
   }

@@ -3,6 +3,70 @@ import assert from 'node:assert/strict'
 
 let loadId = 0
 
+function createClassList(classes) {
+  return {
+    add: name => classes.add(name),
+    remove: name => classes.delete(name),
+    toggle(name, force) {
+      const on = force === undefined ? !classes.has(name) : Boolean(force)
+      if (on) classes.add(name)
+      else classes.delete(name)
+    },
+    contains: name => classes.has(name),
+  }
+}
+
+function attachParents(parent, children) {
+  for (const child of children) {
+    if (child && typeof child === 'object') child.parent = parent
+  }
+}
+
+function createSceneElement($, initialClasses = []) {
+  const ownClasses = new Set(initialClasses)
+  const el = {
+    children: [],
+    parent: null,
+    set className(value) {
+      ownClasses.clear()
+      for (const name of String(value).split(/\s+/).filter(Boolean)) ownClasses.add(name)
+    },
+    get className() { return [...ownClasses].join(' ') },
+    style: {
+      setProperty() { throw new Error('unexpected CSS variable write') },
+    },
+    classList: createClassList(ownClasses),
+    querySelector: $,
+    append(...children) {
+      attachParents(el, children)
+      el.children.push(...children)
+    },
+    prepend(...children) {
+      attachParents(el, children)
+      el.children.unshift(...children)
+    },
+    replaceChildren(...children) {
+      attachParents(el, children)
+      el.children = children
+    },
+    remove() {
+      const idx = el.parent?.children.indexOf(el) ?? -1
+      if (idx >= 0) el.parent.children.splice(idx, 1)
+      el.parent = null
+    },
+    animate() { return { cancel() {} } },
+  }
+  return el
+}
+
+function installGlobals(t, globals) {
+  for (const [key, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    t.after(() => original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key])
+  }
+}
+
 function setupScene(t, { decode } = {}) {
   const nodes = new Map()
   const bodyClasses = new Set()
@@ -10,90 +74,20 @@ function setupScene(t, { decode } = {}) {
   let rafId = 0
   let now = 1000
   const rafQueue = new Map()
-
-  function element(initialClasses = []) {
-    const ownClasses = new Set(initialClasses)
-    const el = {
-      children: [],
-      parent: null,
-      set className(value) {
-        ownClasses.clear()
-        for (const name of String(value).split(/\s+/).filter(Boolean)) ownClasses.add(name)
-      },
-      get className() { return [...ownClasses].join(' ') },
-      style: {
-        setProperty() { throw new Error('unexpected CSS variable write') },
-      },
-      classList: {
-        add(name) { ownClasses.add(name) },
-        remove(name) { ownClasses.delete(name) },
-        toggle(name, force) {
-          const on = force === undefined ? !ownClasses.has(name) : Boolean(force)
-          if (on) ownClasses.add(name)
-          else ownClasses.delete(name)
-        },
-        contains(name) { return ownClasses.has(name) },
-      },
-      querySelector: $,
-      append(...children) {
-        for (const child of children) {
-          if (child && typeof child === 'object') child.parent = el
-          el.children.push(child)
-        }
-      },
-      prepend(...children) {
-        for (const child of children) {
-          if (child && typeof child === 'object') child.parent = el
-        }
-        el.children.unshift(...children)
-      },
-      replaceChildren(...children) {
-        for (const child of children) {
-          if (child && typeof child === 'object') child.parent = el
-        }
-        el.children = children
-      },
-      remove() {
-        if (!el.parent) return
-        const idx = el.parent.children.indexOf(el)
-        if (idx >= 0) el.parent.children.splice(idx, 1)
-        el.parent = null
-      },
-      animate() { return { cancel() {} } },
-    }
-    return el
-  }
-  function $(selector) {
-    if (!nodes.has(selector)) nodes.set(selector, element())
+  const $ = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, createSceneElement($))
     return nodes.get(selector)
   }
 
-  const body = element()
-  body.classList = {
-    add(name) { bodyClasses.add(name) },
-    remove(name) { bodyClasses.delete(name) },
-    toggle(name, force) {
-      const on = force === undefined ? !bodyClasses.has(name) : Boolean(force)
-      if (on) bodyClasses.add(name)
-      else bodyClasses.delete(name)
-    },
-    contains(name) { return bodyClasses.has(name) },
-  }
-
+  const body = createSceneElement($)
+  body.classList = createClassList(bodyClasses)
   const drift = $('.drift')
-  const basePose = element(['pose', 'active'])
-  const open0 = { src: '/art/open.webp' }
-  const closed0 = { src: '/art/closed.webp' }
-  basePose.append(open0, closed0)
+  const basePose = createSceneElement($, ['pose', 'active'])
+  basePose.append({ src: '/art/open.webp' }, { src: '/art/closed.webp' })
   drift.append(basePose)
 
   const doc = new EventTarget()
-  Object.assign(doc, {
-    body,
-    hidden: false,
-    createElement: () => element(),
-    querySelector: $,
-  })
+  Object.assign(doc, { body, hidden: false, createElement: () => createSceneElement($), querySelector: $ })
 
   class FakeImage {
     constructor() {
@@ -103,7 +97,7 @@ function setupScene(t, { decode } = {}) {
     decode() { return decode ? decode(this) : Promise.resolve() }
   }
 
-  const globals = {
+  installGlobals(t, {
     window: new EventTarget(),
     document: doc,
     innerWidth: 800,
@@ -116,12 +110,7 @@ function setupScene(t, { decode } = {}) {
       return id
     },
     cancelAnimationFrame(id) { rafQueue.delete(id) },
-  }
-  for (const [key, value] of Object.entries(globals)) {
-    const original = Object.getOwnPropertyDescriptor(globalThis, key)
-    Object.defineProperty(globalThis, key, { configurable: true, value })
-    t.after(() => original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key])
-  }
+  })
   t.mock.timers.enable({ apis: ['setTimeout'] })
 
   return {

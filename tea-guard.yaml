@@ -1,0 +1,29 @@
+version: 1
+
+exclude:
+  - "**/*_gen.go"
+
+governance:
+  on_empty_rule: error
+  on_stale_ignore: error
+  on_stale_override: error
+
+docs:
+  paths:
+    - "README.md"
+    - "README.zh-CN.md"
+
+sync:
+  key_parity:
+    - name: locale-catalogs
+      base: "locales/en.json"
+      targets:
+        - "locales/*.json"
+      forbid_extra: true
+      forbid_empty: true
+      why: "All locale catalogs must stay in lockstep with the English source catalog."
+      hint: "Add missing keys, remove extra keys, and run `go tool mygo i18n check && go tool mygo generate`."
+
+radar:
+  orphan_exclude:
+    - "src/app.js"
