@@ -31,6 +31,9 @@
 :root:lang(ja) {
   font-family: Nunito, -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', sans-serif;
 }
+:root:lang(ko) {
+  font-family: Nunito, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
 * { box-sizing: border-box; }
 body, h2, h3, p, fieldset { margin: 0; }
 body {

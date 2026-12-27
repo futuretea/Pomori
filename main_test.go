@@ -343,7 +343,7 @@ func TestBellCancelWhileAcquiringPowerReleasesAssertion(t *testing.T) {
 func TestNotificationBodyByLocale(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 
-	wantLangs := []string{"en", "ja", "zh-Hans", "zh-Hant"}
+	wantLangs := []string{"de", "en", "fr", "ja", "ko", "zh-Hans", "zh-Hant"}
 	gotLangs := slices.Clone(locales.Catalog.Languages())
 	slices.Sort(gotLangs)
 	if !slices.Equal(gotLangs, wantLangs) {
@@ -359,6 +359,9 @@ func TestNotificationBodyByLocale(t *testing.T) {
 		{"zh-Hans", "专注完成，休息一下吧。", "休息结束，准备好再开始下一轮专注。"},
 		{"zh-Hant", "專注完成，休息一下吧。", "休息結束，準備好再開始下一輪專注。"},
 		{"ja", "集中お疲れさまでした。少し休憩しましょう。", "休憩が終わりました。次の集中を始めましょう。"},
+		{"ko", "집중이 끝났어요. 잠시 쉬어 가세요.", "휴식이 끝났어요. 다음 집중을 시작해 보세요."},
+		{"fr", "Session terminée. Prenez une pause.", "La pause est terminée. Prêt pour la prochaine session."},
+		{"de", "Fokuszeit abgeschlossen. Zeit für eine Pause.", "Pause vorbei. Bereit für die nächste Fokuszeit."},
 	}
 	for _, tc := range cases {
 		i18n.SetLocaleFunc(func() string { return tc.locale })
@@ -421,8 +424,8 @@ func TestLocaleServiceValidationAndSync(t *testing.T) {
 	}
 
 	events = nil
-	if _, err := svc.Set("fr"); err == nil {
-		t.Fatal("Set(fr) expected error for unsupported locale")
+	if _, err := svc.Set("es"); err == nil {
+		t.Fatal("Set(es) expected error for unsupported locale")
 	}
 	if _, err := svc.Set("not a tag"); err == nil {
 		t.Fatal("Set(invalid) expected error for invalid locale")

@@ -2,6 +2,9 @@ import en from '../locales/en.json' with { type: 'json' }
 import zhHans from '../locales/zh-Hans.json' with { type: 'json' }
 import zhHant from '../locales/zh-Hant.json' with { type: 'json' }
 import ja from '../locales/ja.json' with { type: 'json' }
+import ko from '../locales/ko.json' with { type: 'json' }
+import fr from '../locales/fr.json' with { type: 'json' }
+import de from '../locales/de.json' with { type: 'json' }
 
 export const defaultLocale = 'en'
 export const localeStorageKey = 'pomori.locale'
@@ -10,9 +13,13 @@ export const supportedLocales = [
   { code: 'zh-Hans', label: '简体中文' },
   { code: 'zh-Hant', label: '繁體中文' },
   { code: 'ja', label: '日本語' },
+  { code: 'ko', label: '한국어' },
+  { code: 'fr', label: 'Français' },
+  { code: 'de', label: 'Deutsch' },
 ]
 
-const catalogs = { en, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja }
+const catalogs = { en, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja, ko, fr, de }
+const directLocales = new Set(['en', 'ja', 'ko', 'fr', 'de'])
 const modeMessageKeys = { focus: 'modeFocus', short: 'modeShort', long: 'modeLong' }
 const traditionalRegions = new Set(['tw', 'hk', 'mo'])
 
@@ -21,8 +28,7 @@ export function normalizeLocale(tag) {
   const parts = tag.trim().toLowerCase().replaceAll('_', '-').split('-').filter(Boolean)
   if (!parts.length) return ''
   const [lang, ...rest] = parts
-  if (lang === 'en') return 'en'
-  if (lang === 'ja') return 'ja'
+  if (directLocales.has(lang)) return lang
   if (lang === 'zh') {
     if (rest.includes('hans')) return 'zh-Hans'
     if (rest.includes('hant') || rest.some(part => traditionalRegions.has(part))) return 'zh-Hant'

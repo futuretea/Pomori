@@ -21,7 +21,7 @@ Download the package for your platform from [Releases](https://github.com/future
 
 - **Focus & break rhythm**: Click **Start Focus** or press `Space` to start or pause. Defaults are 25 min focus, 5 min short break, and a 15 min long break after every 4 completed pomodoros. Modes switch automatically on completion and wait for you to start the next session. Resetting, skipping, or switching modes mid-session prompts for confirmation and does not count toward stats.
 - **Toolbar & settings**: Toggle completion sound, view today's and last 7 days' focus stats, customize durations (1–90 min without affecting an active or paused session), switch language, toggle **Always on top**, and enable **Reduce motion**. Light and dark themes follow the system appearance automatically.
-- **Multilingual support**: Supports **English**, **简体中文**, **繁體中文**, and **日本語**. Follows your system language by default and can be changed anytime in **Settings**—UI, desktop notifications, and native menus stay in sync.
+- **Multilingual support**: Supports **English**, **简体中文**, **繁體中文**, **日本語**, **한국어**, **Français**, and **Deutsch**. Follows your system language by default and can be changed anytime in **Settings**—UI and desktop notifications stay in sync (native MyGo framework menus are localized for `en`, `zh-Hans`, `zh-Hant`, and `ja`, falling back to English for other locales).
 - **Reliable background reminders**: Native Go timers and power assertions back up active sessions so desktop notifications, system sound, and macOS Dock bounce fire on time even when the window is minimized, hidden, or throttled (clicking a notification restores and focuses the window; macOS may request notification permission on first alert). Handles system sleep/wake and wall-clock adjustments gracefully; no alerts fire while the app is quit, and reopening restores or settles sessions by their original deadline.
 - **Local-only & low power**: All progress and history stay on your device. The 3D tomato tracks pointer movement with layered parallax and greets you on click; hiding the window or enabling **Reduce motion** (in-app or system-wide) pauses animations and releases offscreen turn frames to save memory and battery.
 
@@ -58,7 +58,7 @@ After editing files under `locales/`, run `go tool mygo generate` to refresh `lo
 ## Project Structure & Assets
 
 - `main.go`: MyGo window setup, power suspend/resume hooks, native background reminders (`Bell`), and locale service (`Locale`).
-- `locales/`: Shared message catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`) and MyGo-generated Go accessors (`catalog_gen.go`).
+- `locales/`: Shared message catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`, `fr`, `de`) and MyGo-generated Go accessors (`catalog_gen.go`).
 - `src/`: Frontend timer (`timer.js`), app state and stats (`app.js`), localization (`i18n.js`), native alarm bridge (`alarm.js`), parallax scene and on-demand image decoding (`scene.js`), and styles.
 - `artwork/Pomori.blend`: Original 3D character source (Blender 4.5). Runtime uses multi-angle WebP renders under `public/art/` and does not require Blender.
 - Bundled font: `@fontsource-variable/nunito` (license in [public/Nunito-LICENSE.txt](public/Nunito-LICENSE.txt)).
