@@ -36,6 +36,7 @@
   "languageLabel": "Langue",
   "languageSystem": "Système",
   "pinWindow": "Toujours au premier plan",
+  "keepAwake": "Garder l'écran allumé",
   "reduceMotion": "Réduire les animations",
   "saveSettings": "Enregistrer",
   "todayLabel": "Focus du jour",

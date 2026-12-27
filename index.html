@@ -2,8 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta name="theme-color" content="#a6d6ff">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#a6d6ff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#101e3e" media="(prefers-color-scheme: dark)">
     <title>Pomori</title>
     <link rel="icon" type="image/webp" href="/art/open.webp">
     <link rel="stylesheet" href="/src/style.css">
@@ -90,6 +91,7 @@
         <p id="settings-note">Set durations from 1 to 90 minutes.</p>
         <label class="select-row" for="language"><span id="language-label">Language</span><select id="language"></select></label>
         <label class="switch-row" id="pinRow"><span id="pin-label">Always on top</span><input id="pin" type="checkbox" role="switch"></label>
+        <label class="switch-row" id="awakeRow"><span id="awake-label">Keep screen awake</span><input id="awake" type="checkbox" role="switch"></label>
         <label class="switch-row"><span id="still-label">Reduce motion</span><input id="still" type="checkbox" role="switch"></label>
         <button class="primary save" id="save-settings" type="submit">Save</button>
       </form>

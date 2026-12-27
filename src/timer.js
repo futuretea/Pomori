@@ -12,7 +12,7 @@ export function lastWeek(now = new Date()) {
 export function createTimer() {
   return {
     minutes: { focus: 25, short: 5, long: 15 },
-    sound: true, still: false, pinned: false,
+    sound: true, still: false, pinned: false, keepAwake: true,
     history: {}, completed: 0, mode: 'focus', session: null,
   }
 }

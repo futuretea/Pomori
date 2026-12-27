@@ -399,6 +399,16 @@ func (msgs Messages) PinWindow() string {
 	return Catalog.Format(msgs.locale, "pinWindow", nil)
 }
 
+// KeepAwake says "Keep screen awake"
+// in the language the app shows.
+func KeepAwake() string { return In(i18n.Locale()).KeepAwake() }
+
+// KeepAwake says "Keep screen awake"
+// in the language of msgs.
+func (msgs Messages) KeepAwake() string {
+	return Catalog.Format(msgs.locale, "keepAwake", nil)
+}
+
 // ReduceMotion says "Reduce motion"
 // in the language the app shows.
 func ReduceMotion() string { return In(i18n.Locale()).ReduceMotion() }

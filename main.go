@@ -25,23 +25,25 @@ func sendPowerState(asleep bool) {
 
 // Bell delivers local reminders even while the web view is throttled or hidden.
 type Bell struct {
-	mu             sync.Mutex
-	timer          *time.Timer
-	releasePower   func()
-	acquiringPower bool
-	timerSeq       uint64
-	page           string
-	retiredPages   map[string]struct{}
-	lastOpSeq      uint64
-	armed          bool
-	token          string
-	deadlineMs     int64
-	focus          bool
-	sound          bool
-	asleep         bool
-	rungToken      string
-	rungErr        error
-	rungDone       chan struct{}
+	mu           sync.Mutex
+	mobile       bool
+	timer        *time.Timer
+	releasePower func()
+	powerBusy    bool
+	timerSeq     uint64
+	page         string
+	retiredPages map[string]struct{}
+	lastOpSeq    uint64
+	armed        bool
+	token        string
+	deadlineMs   int64
+	focus        bool
+	sound        bool
+	keepAwake    bool
+	asleep       bool
+	rungToken    string
+	rungErr      error
+	rungDone     chan struct{}
 
 	notify      func(focus, sound bool) error
 	now         func() time.Time
@@ -49,12 +51,29 @@ type Bell struct {
 	keepRunning func(string) func()
 }
 
+func isMobilePlatform(goos string) bool {
+	return goos == "ios" || goos == "android"
+}
+
+func notificationSilent(goos string, sound bool) bool {
+	if isMobilePlatform(goos) {
+		return !sound
+	}
+	return true
+}
+
 func newBell() *Bell {
+	mobile := isMobilePlatform(runtime.GOOS)
+	keepPower := mygo.Power.KeepRunning
+	if mobile {
+		keepPower = func(reason string) func() { return mygo.Power.KeepAwake(reason, true) }
+	}
 	return &Bell{
+		mobile:      mobile,
 		notify:      deliverNotification,
 		now:         time.Now,
 		afterFunc:   time.AfterFunc,
-		keepRunning: mygo.Power.KeepRunning,
+		keepRunning: keepPower,
 	}
 }
 
@@ -74,7 +93,9 @@ func deliverNotification(focus, sound bool) error {
 	}
 	if mygo.NotificationsSupported() {
 		return mygo.NewNotification(mygo.NotificationOptions{
-			Title: "Pomori", Body: notificationBody(focus), Silent: true,
+			Title:  "Pomori",
+			Body:   notificationBody(focus),
+			Silent: notificationSilent(runtime.GOOS, sound),
 		}).Show()
 	}
 	return nil
@@ -108,8 +129,60 @@ func (b *Bell) acceptOpLocked(page string, opSeq uint64, allowSwitch bool) bool 
 	return true
 }
 
+func (b *Bell) wantsPowerLocked() bool {
+	if !b.armed {
+		return false
+	}
+	if b.mobile {
+		return b.keepAwake && !b.asleep
+	}
+	return true
+}
+
+func (b *Bell) triggerPowerLocked() bool {
+	if b.powerBusy {
+		return false
+	}
+	needAcquire := b.wantsPowerLocked() && b.releasePower == nil && b.keepRunning != nil
+	needRelease := !b.wantsPowerLocked() && b.releasePower != nil
+	if !needAcquire && !needRelease {
+		return false
+	}
+	b.powerBusy = true
+	return true
+}
+
+func (b *Bell) drainPower() {
+	for {
+		b.mu.Lock()
+		var acquire func(string) func()
+		var release func()
+		switch {
+		case b.wantsPowerLocked() && b.releasePower == nil && b.keepRunning != nil:
+			acquire = b.keepRunning
+		case !b.wantsPowerLocked() && b.releasePower != nil:
+			release = b.releasePower
+			b.releasePower = nil
+		default:
+			b.powerBusy = false
+			b.mu.Unlock()
+			return
+		}
+		b.mu.Unlock()
+
+		if release != nil {
+			release()
+			continue
+		}
+		rel := acquire("Pomori timer")
+		b.mu.Lock()
+		b.releasePower = rel
+		b.mu.Unlock()
+	}
+}
+
 // Schedule arms a native fallback reminder for an active timer session.
-func (b *Bell) Schedule(ctx context.Context, page string, opSeq uint64, token string, delayMs, deadlineMs int64, focus, sound bool) {
+func (b *Bell) Schedule(ctx context.Context, page string, opSeq uint64, token string, delayMs, deadlineMs int64, focus, sound, keepAwake bool) {
 	if ctx != nil && ctx.Err() != nil {
 		return
 	}
@@ -119,10 +192,11 @@ func (b *Bell) Schedule(ctx context.Context, page string, opSeq uint64, token st
 		return
 	}
 	if token == "" || token == b.rungToken {
-		release := b.disarmLocked()
+		b.disarmLocked()
+		runPower := b.triggerPowerLocked()
 		b.mu.Unlock()
-		if release != nil {
-			release()
+		if runPower {
+			b.drainPower()
 		}
 		return
 	}
@@ -130,32 +204,17 @@ func (b *Bell) Schedule(ctx context.Context, page string, opSeq uint64, token st
 	b.deadlineMs = deadlineMs
 	b.focus = focus
 	b.sound = sound
+	b.keepAwake = keepAwake
 	b.armed = true
-	needPower := b.releasePower == nil && !b.acquiringPower && b.keepRunning != nil
-	var keepRunning func(string) func()
-	if needPower {
-		b.acquiringPower = true
-		keepRunning = b.keepRunning
-	}
 	if !b.asleep {
 		wait := max(time.Duration(0), time.Duration(delayMs)*time.Millisecond) + backgroundGrace
 		b.armTimerLocked(wait)
 	}
+	runPower := b.triggerPowerLocked()
 	b.mu.Unlock()
 
-	if !needPower {
-		return
-	}
-	release := keepRunning("Pomori timer")
-	b.mu.Lock()
-	b.acquiringPower = false
-	if b.armed && b.releasePower == nil {
-		b.releasePower = release
-		release = nil
-	}
-	b.mu.Unlock()
-	if release != nil {
-		release()
+	if runPower {
+		b.drainPower()
 	}
 }
 
@@ -166,10 +225,11 @@ func (b *Bell) Cancel(page string, opSeq uint64) {
 		b.mu.Unlock()
 		return
 	}
-	release := b.disarmLocked()
+	b.disarmLocked()
+	runPower := b.triggerPowerLocked()
 	b.mu.Unlock()
-	if release != nil {
-		release()
+	if runPower {
+		b.drainPower()
 	}
 }
 
@@ -178,13 +238,13 @@ func (b *Bell) Finished(token string, focus, sound bool) error {
 	b.mu.Lock()
 	if token != "" && token == b.rungToken {
 		done := b.rungDone
-		var release func()
 		if b.token == token {
-			release = b.disarmLocked()
+			b.disarmLocked()
 		}
+		runPower := b.triggerPowerLocked()
 		b.mu.Unlock()
-		if release != nil {
-			release()
+		if runPower {
+			b.drainPower()
 		}
 		if done != nil {
 			<-done
@@ -198,9 +258,8 @@ func (b *Bell) Finished(token string, focus, sound bool) error {
 		b.mu.Unlock()
 		return err
 	}
-	var release func()
 	if token == "" || b.token == token {
-		release = b.disarmLocked()
+		b.disarmLocked()
 	}
 	if token != "" {
 		b.rungToken = token
@@ -208,9 +267,10 @@ func (b *Bell) Finished(token string, focus, sound bool) error {
 		b.rungDone = nil
 	}
 	notify := b.notify
+	runPower := b.triggerPowerLocked()
 	b.mu.Unlock()
-	if release != nil {
-		release()
+	if runPower {
+		b.drainPower()
 	}
 	if notify == nil {
 		return nil
@@ -220,22 +280,24 @@ func (b *Bell) Finished(token string, focus, sound bool) error {
 
 func (b *Bell) setAsleep(asleep bool) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.asleep = asleep
 	if asleep {
 		b.stopTimerLocked()
-		return
+	} else if b.armed {
+		now := time.Now
+		if b.now != nil {
+			now = b.now
+		}
+		rem := time.Duration(b.deadlineMs-now().UnixMilli()) * time.Millisecond
+		wait := max(time.Duration(0), rem) + backgroundGrace
+		b.armTimerLocked(wait)
 	}
-	if !b.armed {
-		return
+	runPower := b.triggerPowerLocked()
+	b.mu.Unlock()
+
+	if runPower {
+		b.drainPower()
 	}
-	now := time.Now
-	if b.now != nil {
-		now = b.now
-	}
-	rem := time.Duration(b.deadlineMs-now().UnixMilli()) * time.Millisecond
-	wait := max(time.Duration(0), rem) + backgroundGrace
-	b.armTimerLocked(wait)
 }
 
 func (b *Bell) armTimerLocked(wait time.Duration) {
@@ -256,12 +318,9 @@ func (b *Bell) stopTimerLocked() {
 	}
 }
 
-func (b *Bell) disarmLocked() func() {
+func (b *Bell) disarmLocked() {
 	b.stopTimerLocked()
 	b.armed = false
-	release := b.releasePower
-	b.releasePower = nil
-	return release
 }
 
 func (b *Bell) fire(seq uint64) {
@@ -275,12 +334,13 @@ func (b *Bell) fire(seq uint64) {
 	b.rungToken = token
 	b.rungErr = nil
 	b.rungDone = done
-	release := b.disarmLocked()
+	b.disarmLocked()
 	notify := b.notify
+	runPower := b.triggerPowerLocked()
 	b.mu.Unlock()
 
-	if release != nil {
-		release()
+	if runPower {
+		b.drainPower()
 	}
 	var err error
 	if notify != nil {
@@ -345,15 +405,21 @@ func (l *Locale) Set(tag string) (LocaleState, error) {
 }
 
 func main() {
+	mobile := isMobilePlatform(runtime.GOOS)
 	bell := newBell()
 	mygo.App.SetName("Pomori")
 	mygo.Bind(bell)
 	mygo.Bind(newLocale())
-	mygo.BindWindowControls()
+	if !mobile {
+		mygo.BindWindowControls()
+	}
 	mygo.App.WhenReady(func() {
+		if mobile {
+			mygo.SystemBars.SetStyle(mygo.BarStyleAuto)
+		}
 		opts := mygo.WindowOptions{
 			Title: "Pomori", URL: "/", Width: 820, Height: 800,
-			MinWidth: 360, MinHeight: 560, BackgroundColor: "#a6d6ff",
+			MinWidth: 360, MinHeight: 560, BackgroundColor: "light-dark(#a6d6ff, #101e3e)",
 		}
 		if runtime.GOOS == "darwin" {
 			opts.TitleBarStyle = mygo.TitleBarHiddenInset

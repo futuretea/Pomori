@@ -396,13 +396,13 @@ test('desktop alarm syncs schedule, updates, cancels, and settles on focus', asy
   $('#volume').onclick()
   scheduled = bellCalls(bridge, 'Bell.Schedule')
   assert.equal(scheduled.length, 2)
-  assert.deepEqual(scheduled[1].arguments, ['Bell.Schedule', pageId, 2, token1, 25 * minute, start + 25 * minute, true, false])
+  assert.deepEqual(scheduled[1].arguments, ['Bell.Schedule', pageId, 2, token1, 25 * minute, start + 25 * minute, true, false, true])
 
   // Clock edits keep the same alarm token and shift its deadline.
   advance(minute, 10 * minute)
   scheduled = bellCalls(bridge, 'Bell.Schedule')
   assert.equal(scheduled.length, 3)
-  assert.deepEqual(scheduled[2].arguments, ['Bell.Schedule', pageId, 3, token1, 24 * minute, start + 35 * minute, true, false])
+  assert.deepEqual(scheduled[2].arguments, ['Bell.Schedule', pageId, 3, token1, 24 * minute, start + 35 * minute, true, false, true])
 
   // Pausing cancels the native fallback alarm with the next monotonic opSeq.
   $('#toggle').onclick()

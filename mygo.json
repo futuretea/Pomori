@@ -11,5 +11,17 @@
   "i18n": {
     "dir": "locales",
     "source": "en"
+  },
+  "ios": {
+    "minimumSystemVersion": "17.0",
+    "orientations": ["portrait", "landscape"],
+    "launchScreen": {
+      "background": "#a6d6ff"
+    }
+  },
+  "android": {
+    "minSdk": 26,
+    "splash": "#a6d6ff",
+    "permissions": ["POST_NOTIFICATIONS"]
   }
 }

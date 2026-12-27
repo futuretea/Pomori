@@ -36,6 +36,7 @@
   "languageLabel": "Language",
   "languageSystem": "System",
   "pinWindow": "Always on top",
+  "keepAwake": "Keep screen awake",
   "reduceMotion": "Reduce motion",
   "saveSettings": "Save",
   "todayLabel": "Today's Focus",

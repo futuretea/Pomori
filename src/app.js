@@ -30,11 +30,15 @@ const settingsNote = $('#settings-note')
 const languageSelect = $('#language')
 const stillInput = $('#still')
 const pinInput = $('#pin')
+const awakeInput = $('#awake')
 const lengthsEl = $('#lengths')
 const buddyImg = $('#buddy-img')
 const modeButtons = [...document.querySelectorAll('nav button')]
 const storageKey = 'pomori.v1'
 const desktop = window.mygo
+const mobile = desktop?.platform === 'ios' || desktop?.platform === 'android'
+const canPin = Boolean(desktop && !mobile)
+const canKeepAwake = Boolean(mobile || (!desktop && globalThis.navigator?.wakeLock))
 const alarm = createAlarm(desktop)
 let noticeTimeout, tickTimeout, midnightTimeout
 let noticeKey = '', saveWarningKey = ''
@@ -109,8 +113,12 @@ function clearSaveWarning() {
 function restore() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey))
-    if (saved?.mode === 'focus') saved.completed %= 4
-    return saved ?? createTimer()
+    if (saved) {
+      if (saved.mode === 'focus') saved.completed %= 4
+      if (saved.keepAwake === undefined) saved.keepAwake = true
+      return saved
+    }
+    return createTimer()
   } catch (error) {
     console.error('Cannot read local timer', error)
     notify('errReadStorage')
@@ -126,9 +134,11 @@ const clock = sessionClock(timer, wall => {
   alarm.sync(timer, wall)
 })
 let asleep = false
+let wasHidden = Boolean(document.hidden)
 
 function nowMs() {
-  return clock(Date.now(), performance.now(), desktop ? asleep : document.hidden)
+  const mayHaveSlept = asleep || ((mobile || !desktop) && (document.hidden || wasHidden))
+  return clock(Date.now(), performance.now(), mayHaveSlept)
 }
 
 function persist(wasIdle = !timer.session) {
@@ -371,7 +381,7 @@ function updateSettingsNote() {
 }
 
 function applyStaticLocale() {
-  applyDocumentLocale({ $, doc: document, locale: i18n.locale, modeButtons, lengthLabels, systemOption, buddyImg })
+  applyDocumentLocale({ $, doc: document, locale: i18n.locale, modeButtons, lengthLabels, systemOption, buddyImg, mobile })
 }
 
 function pinWindow(pinned) {
@@ -383,11 +393,14 @@ function pinWindow(pinned) {
   })
 }
 
-volumeBtn.hidden = $('#pinRow').hidden = !desktop
+volumeBtn.hidden = !desktop
+$('#pinRow').hidden = !canPin
+$('#awakeRow').hidden = !canKeepAwake
 $('#settings').onclick = () => {
   for (const input of document.querySelectorAll('#lengths input')) input.value = timer.minutes[input.name]
   stillInput.checked = timer.still
   pinInput.checked = timer.pinned
+  awakeInput.checked = timer.keepAwake !== false
   updateSettingsNote()
   settings.showModal()
   i18n.syncSelect(languageSelect)
@@ -398,7 +411,8 @@ $('#options').onsubmit = event => {
   settle(now)
   for (const input of document.querySelectorAll('#lengths input')) timer.minutes[input.name] = input.valueAsNumber
   timer.still = stillInput.checked
-  if (desktop && timer.pinned !== pinInput.checked) {
+  if (canKeepAwake) timer.keepAwake = awakeInput.checked
+  if (canPin && timer.pinned !== pinInput.checked) {
     timer.pinned = pinInput.checked
     pinWindow(timer.pinned)
   }
@@ -421,24 +435,31 @@ window.addEventListener('focus', () => {
 })
 window.addEventListener('pagehide', alarm.cancel)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) {
-    // Browsers have no native wake event and performance.now() can pause in sleep.
-    if (!desktop) clock(Date.now(), performance.now(), true)
-    showPendingWarning()
-    refreshDay()
-    tick()
+  if (document.hidden) {
+    wasHidden = true
+    if (!desktop) alarm.cancel()
+    return
   }
+  // Browsers have no native wake event, and mobile WebViews can resume before
+  // async bridge power events arrive while performance.now() paused in background.
+  if (mobile || !desktop) clock(Date.now(), performance.now(), true)
+  wasHidden = false
+  showPendingWarning()
+  refreshDay()
+  tick()
+  alarm.sync(timer, nowMs())
 })
 desktop?.on('sleeping', sleeping => {
   asleep = sleeping
   clock(Date.now(), performance.now(), true)
   if (!sleeping) {
+    wasHidden = false
     refreshDay()
     tick()
   }
 })
 applyStaticLocale()
 setMotion(timer.still)
-if (desktop && timer.pinned) pinWindow(true)
+if (canPin && timer.pinned) pinWindow(true)
 const initialNow = nowMs()
 if (!settle(initialNow, true)) render(initialNow)

@@ -226,7 +226,7 @@ function setTitleAndAria(el, text) {
   el.setAttribute('aria-label', text)
 }
 
-export function applyDocumentLocale({ $, doc, locale, modeButtons, lengthLabels, systemOption, buddyImg }) {
+export function applyDocumentLocale({ $, doc, locale, modeButtons, lengthLabels, systemOption, buddyImg, mobile = false }) {
   const t = (key, params) => formatMessage(locale, key, params)
   if (doc?.documentElement) doc.documentElement.lang = locale
 
@@ -242,7 +242,7 @@ export function applyDocumentLocale({ $, doc, locale, modeButtons, lengthLabels,
   setTitleAndAria($('#resetTimer'), t('resetLabel'))
   setTitleAndAria($('#skip'), t('skipLabel'))
   const toggleBtn = $('#toggle')
-  if (toggleBtn) toggleBtn.title = t('toggleShortcut')
+  if (toggleBtn) toggleBtn.title = mobile ? '' : t('toggleShortcut')
 
   const todayBtn = $('#today')
   if (todayBtn) todayBtn.title = t('viewStats')
@@ -257,6 +257,7 @@ export function applyDocumentLocale({ $, doc, locale, modeButtons, lengthLabels,
   setText($('#language-label'), t('languageLabel'))
   setText(systemOption, t('languageSystem'))
   setText($('#pin-label'), t('pinWindow'))
+  setText($('#awake-label'), t('keepAwake'))
   setText($('#still-label'), t('reduceMotion'))
   setText($('#save-settings'), t('saveSettings'))
 

@@ -101,7 +101,7 @@ func TestBellForegroundFinishesBeforeFallback(t *testing.T) {
 	h := newBellHarness()
 	ctx := context.Background()
 	deadline := h.clock.now().Add(25 * time.Minute).UnixMilli()
-	h.bell.Schedule(ctx, "p1", 1, "p1:1", int64(25*time.Minute/time.Millisecond), deadline, true, true)
+	h.bell.Schedule(ctx, "p1", 1, "p1:1", int64(25*time.Minute/time.Millisecond), deadline, true, true, true)
 
 	if h.acquires != 1 || h.releases != 0 {
 		t.Fatalf("power assertions = (%d, %d), want (1, 0)", h.acquires, h.releases)
@@ -129,14 +129,14 @@ func TestBellBackgroundFallbackDeduplicatesForegroundFinished(t *testing.T) {
 	h := newBellHarness()
 	ctx := context.Background()
 	deadline := h.clock.now().Add(5 * time.Minute).UnixMilli()
-	h.bell.Schedule(ctx, "p1", 1, "p1:2", int64(5*time.Minute/time.Millisecond), deadline, false, false)
+	h.bell.Schedule(ctx, "p1", 1, "p1:2", int64(5*time.Minute/time.Millisecond), deadline, false, false, true)
 
 	h.clock.last().fn()
 	if h.releases != 1 {
 		t.Fatalf("releases after fallback = %d, want 1", h.releases)
 	}
 	// Late Schedule for an already rung token must not re-arm or leak power assertions.
-	h.bell.Schedule(ctx, "p1", 2, "p1:2", 1000, deadline, false, false)
+	h.bell.Schedule(ctx, "p1", 2, "p1:2", 1000, deadline, false, false, true)
 	if h.acquires != 1 {
 		t.Fatalf("acquires after late Schedule = %d, want 1", h.acquires)
 	}
@@ -152,12 +152,12 @@ func TestBellLateFinishedDoesNotDisarmNextSession(t *testing.T) {
 	h := newBellHarness()
 	ctx := context.Background()
 	deadline1 := h.clock.now().Add(25 * time.Minute).UnixMilli()
-	h.bell.Schedule(ctx, "p1", 1, "p1:1", 25*60_000, deadline1, true, true)
+	h.bell.Schedule(ctx, "p1", 1, "p1:1", 25*60_000, deadline1, true, true, true)
 	h.clock.last().fn()
 
 	// Next session is armed before the foreground dedupe Finished("p1:1") reaches the lock.
 	deadline2 := h.clock.now().Add(5 * time.Minute).UnixMilli()
-	h.bell.Schedule(ctx, "p1", 2, "p1:2", 5*60_000, deadline2, false, true)
+	h.bell.Schedule(ctx, "p1", 2, "p1:2", 5*60_000, deadline2, false, true, true)
 	nextTimer := h.clock.last()
 
 	if err := h.bell.Finished("p1:1", true, true); err != nil {
@@ -189,7 +189,7 @@ func TestBellBackgroundErrorSurfacesOnceOnForegroundFinished(t *testing.T) {
 	}
 
 	deadline := h.clock.now().Add(time.Minute).UnixMilli()
-	h.bell.Schedule(ctx, "p1", 1, "p1:3", 60_000, deadline, true, true)
+	h.bell.Schedule(ctx, "p1", 1, "p1:3", 60_000, deadline, true, true, true)
 
 	go h.clock.last().fn()
 	<-started
@@ -215,10 +215,10 @@ func TestBellRescheduleReusesPowerAssertionAndCancelDisarms(t *testing.T) {
 	h := newBellHarness()
 	ctx := context.Background()
 	deadline := h.clock.now().Add(25 * time.Minute).UnixMilli()
-	h.bell.Schedule(ctx, "p1", 1, "p1:4", 25*60_000, deadline, true, true)
+	h.bell.Schedule(ctx, "p1", 1, "p1:4", 25*60_000, deadline, true, true, true)
 	first := h.clock.last()
 
-	h.bell.Schedule(ctx, "p1", 2, "p1:4", 24*60_000, deadline, true, false)
+	h.bell.Schedule(ctx, "p1", 2, "p1:4", 24*60_000, deadline, true, false, true)
 	second := h.clock.last()
 	if h.acquires != 1 || h.releases != 0 {
 		t.Fatalf("power assertions after reschedule = (%d, %d), want (1, 0)", h.acquires, h.releases)
@@ -245,18 +245,18 @@ func TestBellRejectsOutOfOrderAndRetiredPageOps(t *testing.T) {
 
 	// Cancel(seq=2) arrives before Schedule(seq=1) due to concurrent IPC goroutines.
 	h.bell.Cancel("p1", 2)
-	h.bell.Schedule(ctx, "p1", 1, "p1:1", 25*60_000, deadline, true, true)
+	h.bell.Schedule(ctx, "p1", 1, "p1:1", 25*60_000, deadline, true, true, true)
 	if h.acquires != 0 || h.clock.last() != nil {
 		t.Fatalf("stale out-of-order Schedule armed timer: acquires=%d", h.acquires)
 	}
 
 	// Arm p1, then reload into p2 before p1's pagehide Cancel and in-flight Schedule arrive.
-	h.bell.Schedule(ctx, "p1", 3, "p1:2", 60_000, deadline, true, true)
-	h.bell.Schedule(ctx, "p2", 1, "p2:1", 60_000, deadline, true, true)
+	h.bell.Schedule(ctx, "p1", 3, "p1:2", 60_000, deadline, true, true, true)
+	h.bell.Schedule(ctx, "p2", 1, "p2:1", 60_000, deadline, true, true, true)
 	p2Timer := h.clock.last()
 
 	h.bell.Cancel("p1", 4)
-	h.bell.Schedule(ctx, "p1", 5, "p1:2", 30_000, deadline, true, false)
+	h.bell.Schedule(ctx, "p1", 5, "p1:2", 30_000, deadline, true, false, true)
 	if h.acquires != 1 || h.releases != 0 {
 		t.Fatalf("retired page disturbed p2 power assertions: (%d, %d)", h.acquires, h.releases)
 	}
@@ -264,7 +264,7 @@ func TestBellRejectsOutOfOrderAndRetiredPageOps(t *testing.T) {
 	// Canceled navigation context must never arm a timer.
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	h.bell.Schedule(canceled, "p3", 1, "p3:1", 10_000, deadline, true, true)
+	h.bell.Schedule(canceled, "p3", 1, "p3:1", 10_000, deadline, true, true, true)
 	if h.clock.last() != p2Timer {
 		t.Fatalf("canceled context armed a timer")
 	}
@@ -280,7 +280,7 @@ func TestBellSleepAndWakeRecalculatesFromWallClock(t *testing.T) {
 	h := newBellHarness()
 	ctx := context.Background()
 	deadline := h.clock.now().Add(25 * time.Minute).UnixMilli()
-	h.bell.Schedule(ctx, "p1", 1, "p1:5", 25*60_000, deadline, true, true)
+	h.bell.Schedule(ctx, "p1", 1, "p1:5", 25*60_000, deadline, true, true, true)
 	beforeSleep := h.clock.last()
 
 	h.bell.setAsleep(true)
@@ -325,7 +325,7 @@ func TestBellCancelWhileAcquiringPowerReleasesAssertion(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		h.bell.Schedule(context.Background(), "p1", 1, "p1:6", 60_000, h.clock.now().Add(time.Minute).UnixMilli(), true, true)
+		h.bell.Schedule(context.Background(), "p1", 1, "p1:6", 60_000, h.clock.now().Add(time.Minute).UnixMilli(), true, true, true)
 	}()
 	<-inKeepRunning
 	h.bell.Cancel("p1", 2)

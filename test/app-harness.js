@@ -56,7 +56,7 @@ function installView() {
 }
 
 // Exercise the application entry point with separate wall and elapsed clocks.
-export function setup(t, { desktop = false, initial = createTimer(), locale = 'zh-Hans', storedLocale = '' } = {}) {
+export function setup(t, { desktop = false, platform = 'darwin', initial = createTimer(), locale = 'zh-Hans', storedLocale = '', wakeLock } = {}) {
   let wall = start, elapsed = 0
   const store = new Map([['pomori.v1', JSON.stringify(initial)]])
   if (storedLocale) store.set('pomori.locale', storedLocale)
@@ -70,12 +70,14 @@ export function setup(t, { desktop = false, initial = createTimer(), locale = 'z
     removeItem: key => { store.delete(key) },
   }
   const bridge = {
+    platform,
     locale,
     on: t.mock.fn(),
     call: t.mock.fn(async () => {}),
     window: { setAlwaysOnTop: t.mock.fn(async () => {}) },
   }
   const nav = { languages: [locale], language: locale }
+  if (wakeLock) nav.wakeLock = wakeLock
   const globals = {
     Date: WallDate, localStorage: storage, navigator: nav,
     window: new EventTarget(), document: new EventTarget(),

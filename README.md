@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Pomori** is an offline desktop Pomodoro timer built with [MyGo](https://github.com/egoist/mygo). Fonts and pre-rendered 3D tomato visuals are bundled inside the app—no account or internet connection required.
+**Pomori** is an offline Pomodoro timer built with [MyGo](https://github.com/egoist/mygo) for desktop and mobile. Fonts and pre-rendered 3D tomato visuals are bundled inside the app—no account or internet connection required.
 
 ## Installation
 
@@ -20,7 +20,8 @@ Download the package for your platform from [Releases](https://github.com/future
 ## Features & Usage
 
 - **Focus & break rhythm**: Click **Start Focus** or press `Space` to start or pause. Defaults are 25 min focus, 5 min short break, and a 15 min long break after every 4 completed pomodoros. Modes switch automatically on completion and wait for you to start the next session. Resetting, skipping, or switching modes mid-session prompts for confirmation and does not count toward stats.
-- **Toolbar & settings**: Toggle completion sound, view today's and last 7 days' focus stats, customize durations (1–90 min without affecting an active or paused session), switch language, toggle **Always on top**, and enable **Reduce motion**. Light and dark themes follow the system appearance automatically.
+- **Toolbar & settings**: Toggle completion sound, view today's and last 7 days' focus stats, customize durations (1–90 min without affecting an active or paused session), switch language, toggle **Always on top** (desktop) or **Keep screen awake** (mobile / Wake Lock browsers), and enable **Reduce motion**. Light and dark themes follow the system appearance automatically.
+- **Mobile support (iOS & Android)**: Responsive portrait and landscape (two-column) layouts, safe-area inset handling, touch-sized controls, adaptive system status bars, sound + haptic alerts, and **Keep screen awake** during active timers. While backgrounded on iOS/Android, the OS suspends the process so alerts do not fire in the background; returning to the app settles sessions by their original deadline.
 - **Multilingual support**: Supports **English**, **简体中文**, **繁體中文**, **日本語**, **한국어**, **Français**, and **Deutsch**. Follows your system language by default and can be changed anytime in **Settings**—UI and desktop notifications stay in sync (native MyGo framework menus are localized for `en`, `zh-Hans`, `zh-Hant`, and `ja`, falling back to English for other locales).
 - **Reliable background reminders**: Native Go timers and power assertions back up active sessions so desktop notifications, system sound, and macOS Dock bounce fire on time even when the window is minimized, hidden, or throttled (clicking a notification restores and focuses the window; macOS may request notification permission on first alert). Handles system sleep/wake and wall-clock adjustments gracefully; no alerts fire while the app is quit, and reopening restores or settles sessions by their original deadline.
 - **Local-only & low power**: All progress and history stay on your device. The 3D tomato tracks pointer movement with layered parallax and greets you on click; hiding the window or enabling **Reduce motion** (in-app or system-wide) pauses animations and releases offscreen turn frames to save memory and battery.
@@ -37,10 +38,12 @@ npm run build   # Build the offline desktop app for the current platform (skips 
 
 On Apple Silicon Macs, the local build outputs `build/darwin-arm64/Pomori.app` (`open build/darwin-arm64/Pomori.app`) and is not Apple-notarized. `npm run dev` serves the web frontend only (`http://127.0.0.1:5173`), without native notifications, sound, background reminders, or always-on-top.
 
-To generate installers or cross-compile for multiple platforms, invoke `go tool mygo build` directly:
+To generate installers, cross-compile desktop targets, or build for mobile, invoke `go tool mygo build` / `go tool mygo dev` directly:
 
 ```sh
 go tool mygo build -platform darwin/universal,linux/amd64,windows/amd64
+go tool mygo dev -platform ios        # Requires Xcode + iOS Simulator on macOS
+go tool mygo dev -platform android    # Requires Android SDK / NDK
 ```
 
 ### Tests & Checks

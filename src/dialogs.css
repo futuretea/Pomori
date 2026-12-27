@@ -1,5 +1,8 @@
 dialog {
   width: min(400px, 91vw);
+  max-height: calc(100dvh - 24px - var(--safe-top, 0px) - var(--safe-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 24px;
   color: var(--ink);
   background: var(--face);
@@ -14,7 +17,12 @@ dialog::backdrop { background: #16325845; backdrop-filter: blur(9px); -webkit-ba
 .dialog-head { margin-bottom: 18px; }
 h2 { font-size: 21px; font-weight: 750; }
 .close { font-size: 20px; background: var(--soft); border-radius: 50%; width: 34px; height: 34px; }
-.close:hover { color: var(--deep); }
+@media (hover: hover) {
+  .close:hover { color: var(--deep); }
+}
+@media (hover: none), (pointer: coarse) {
+  .close { width: 44px; height: 44px; }
+}
 fieldset { border: 0; padding: 0; }
 legend, h3 { font-size: 15px; padding: 0; margin-bottom: 12px; font-weight: 700; }
 #lengths, .summary, #week, .choices { display: flex; gap: 10px; }
@@ -64,8 +72,9 @@ legend, h3 { font-size: 15px; padding: 0; margin-bottom: 12px; font-weight: 700;
   background: var(--face);
   color: var(--ink);
 }
-.switch-row { display: flex; align-items: center; cursor: pointer; padding: 10px 0; font-size: 15px; }
+.switch-row { display: flex; align-items: center; gap: 12px; cursor: pointer; padding: 10px 0; font-size: 15px; }
 .switch-row input {
+  flex: none;
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;

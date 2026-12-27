@@ -36,6 +36,7 @@
   "languageLabel": "言語",
   "languageSystem": "システムに合わせる",
   "pinWindow": "常に手前に表示",
+  "keepAwake": "タイマー中は画面をオンに保つ",
   "reduceMotion": "動きを減らす",
   "saveSettings": "設定を保存",
   "todayLabel": "今日の集中",

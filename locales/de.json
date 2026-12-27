@@ -36,6 +36,7 @@
   "languageLabel": "Sprache",
   "languageSystem": "System",
   "pinWindow": "Immer im Vordergrund",
+  "keepAwake": "Bildschirm aktiv halten",
   "reduceMotion": "Bewegung reduzieren",
   "saveSettings": "Speichern",
   "todayLabel": "Heute fokussiert",

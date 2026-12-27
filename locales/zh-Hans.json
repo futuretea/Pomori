@@ -36,6 +36,7 @@
   "languageLabel": "语言",
   "languageSystem": "跟随系统",
   "pinWindow": "窗口置顶",
+  "keepAwake": "计时保持亮屏",
   "reduceMotion": "减少动态效果",
   "saveSettings": "保存设置",
   "todayLabel": "今日专注",

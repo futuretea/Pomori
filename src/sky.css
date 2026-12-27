@@ -17,7 +17,7 @@
 .left { width: min(18vw, 250px); left: .8%; top: 24%; }
 .right { width: min(22vw, 330px); right: -3.2%; top: 34%; animation-delay: -6s; }
 .small { width: min(9.8vw, 120px); right: 14%; top: 15%; opacity: .62; animation-delay: -11s; }
-.bank { width: min(60vw, 90vh); opacity: .92; }
+.bank { width: min(60vw, 90dvh); opacity: .92; }
 .west { left: -12%; bottom: -16%; }
 .east { right: -17%; bottom: -10%; transform: scaleX(-1) rotate(5deg); }
 .clouds::after {
@@ -28,16 +28,16 @@
 }
 .stage {
   position: relative;
-  width: min(100vw, 72vh, 800px);
-  height: min(39.5vh, 470px);
+  width: min(100vw, 72dvh, 800px);
+  height: min(39.5dvh, 470px);
   display: grid;
   place-items: center;
-  margin: clamp(5px, 1.75vh, 28px) 0 0;
+  margin: clamp(5px, 1.75dvh, 28px) 0 0;
   perspective: 700px;
 }
 #buddy {
   position: relative;
-  width: min(43vh, 62vw, 492px);
+  width: min(43dvh, 62vw, 492px);
   aspect-ratio: 100 / 88;
   border-radius: 50%;
   -webkit-tap-highlight-color: transparent;
@@ -78,7 +78,7 @@ body:not(.still):not(.paused) :is(.clouds, .trinkets, #buddy) { will-change: tra
 @keyframes drift { 0%, 100% { translate: 0 1%; } 50% { translate: 0 -1.35%; } }
 @keyframes groove { 0%, 100% { translate: 0 6%; } 50% { translate: 8% -17%; rotate: 8deg; } }
 @media (max-aspect-ratio: 4/5) {
-  .stage { height: min(39.5vh, 64vw); }
+  .stage { height: min(39.5dvh, 64vw); }
   .left { left: -10%; top: 22%; width: 22%; }
   .right { right: -10%; width: 24%; top: 43%; }
   .small { top: 20%; right: 4%; }
@@ -115,9 +115,11 @@ body:not(.still):not(.paused) :is(.clouds, .trinkets, #buddy) { will-change: tra
   body nav { background-color: #13264666; border-color: #c1d5ff55; }
   body nav button { color: #daeaff; }
   body nav button[aria-pressed=true] { color: #213d65; }
-  body nav button[aria-pressed=false]:hover { color: #fff; }
   body .tools button, body .round-button { border-color: #ffffff4a; }
-  body .tools button:hover, body .round-button:hover, body #today:hover { background-color: #465d7d; }
   body .round-button { color: var(--ink); background-color: #2a4164; box-shadow: 0 3px 0 #1a2a41; }
   body #clock { text-shadow: 0 2px 5px #18305e33; }
+  @media (hover: hover) {
+    body nav button[aria-pressed=false]:hover { color: #fff; }
+    body .tools button:hover, body .round-button:hover, body #today:hover { background-color: #465d7d; }
+  }
 }
