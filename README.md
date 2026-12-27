@@ -14,6 +14,8 @@ Download the package for your platform from [Releases](https://github.com/future
   ```
 - **Windows (x64)**: Extract `*-windows-amd64.zip` and run `Pomori.exe` (requires WebView2 Runtime).
 - **Linux (x64)**: Choose `.deb`, `.rpm`, or `.tar.gz` for your distribution (requires WebKitGTK).
+- **Android**: Install `pomori-<version>.apk` (when Android keystore secrets are configured in CI, a release-signed `.aab` for Google Play is also published).
+- **iOS**: Download `pomori-<version>-ios-simulator.zip` for Xcode iOS Simulator, and `pomori-<version>.ipa` when Apple signing secrets are configured in CI.
 
 > Note: Windows and Linux packages are cross-compiled from macOS and have not been verified on native hardware.
 
@@ -57,6 +59,13 @@ go tool mygo vet
 ```
 
 After editing files under `locales/`, run `go tool mygo generate` to refresh `locales/catalog_gen.go`.
+
+### CI & Releases
+
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs tests, vets, `tea-guard`, Android `arm64` APK builds, and iOS Simulator builds on pushes to `main` and pull requests.
+- [`.github/workflows/release.yml`](.github/workflows/release.yml) runs on `v*` tags (or manual dispatch) to build and publish macOS, Windows, Linux, Android (`.apk`, plus `.aab` when release-signed), and iOS Simulator (plus `.ipa` when Apple-signed) packages with `SHA256SUMS.txt` to GitHub Releases.
+  - Optional Android release signing secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD` (and optional `ANDROID_KEY_PASSWORD`). Without them, only a debug-signed `.apk` is published for sideloading; partial configuration fails fast.
+  - Optional iOS device `.ipa` signing secrets: `APPLE_CERTIFICATE_P12_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_PROVISIONING_PROFILE_BASE64`, `APPLE_TEAM_ID` (and optional repo variable `APPLE_DISTRIBUTION`, default `ad-hoc`). Partial configuration fails fast.
 
 ## Project Structure & Assets
 

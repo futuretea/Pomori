@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: auto
+
+jobs:
+  verify:
+    name: Test, Vet & Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: go test -count=1 -race ./...
+      - run: go vet ./...
+      - run: go tool mygo i18n check
+      - run: go tool mygo vet
+      - run: npx --yes @futuretea/tea-guard@0.12.1 check --all --format github
+
+  android:
+    name: Build Android (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: verify
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Ensure Android SDK & NDK ready
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            (yes || true) | "$SDKMANAGER" --licenses >/dev/null
+          fi
+          if ! compgen -G "$SDK/ndk/*" >/dev/null && [ -z "${ANDROID_NDK_HOME:-}" ]; then
+            "$SDKMANAGER" "ndk;27.2.12479018"
+          fi
+
+      - run: npm ci
+      - run: go tool mygo build -platform android/arm64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pomori-android-arm64
+          path: build/android/*.apk
+          retention-days: 7
+
+  ios-simulator:
+    name: Build iOS Simulator
+    runs-on: macos-latest
+    timeout-minutes: 30
+    needs: verify
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+      - run: go tool mygo build -platform ios/simulator
+
+      - name: Archive simulator app
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          ditto -c -k --sequesterRsrc --keepParent build/ios-simulator/Pomori.app artifacts/Pomori-ios-simulator.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pomori-ios-simulator
+          path: artifacts/Pomori-ios-simulator.zip
+          retention-days: 7

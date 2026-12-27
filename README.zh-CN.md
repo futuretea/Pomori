@@ -14,6 +14,8 @@
   ```
 - **Windows（x64）**：解压 `*-windows-amd64.zip` 后运行 `Pomori.exe`（需系统自带或已安装 WebView2 Runtime）。
 - **Linux（x64）**：按发行版选用 `.deb`、`.rpm` 或 `.tar.gz`（需系统安装 WebKitGTK）。
+- **Android**：下载安装 `pomori-<version>.apk`（CI 配置正式 Keystore Secrets 后会同时发布上架 Google Play 用的 `.aab`）。
+- **iOS**：始终提供 Xcode 模拟器包 `pomori-<version>-ios-simulator.zip`，配置 Apple 签名 Secrets 后同步提供真机 `pomori-<version>.ipa`。
 
 > 注：Windows 与 Linux 安装包由 macOS 交叉编译生成，未在对应系统做实机运行验证。
 
@@ -57,6 +59,13 @@ go tool mygo vet
 ```
 
 修改 `locales/` 下的词条文件后，运行 `go tool mygo generate` 以更新 `locales/catalog_gen.go`。
+
+### CI 与自动发版
+
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：在推送 `main` 与 PR 时运行全量测试、静态检查、`tea-guard`、Android `arm64` APK 构建与 iOS 模拟器构建。
+- [`.github/workflows/release.yml`](.github/workflows/release.yml)：在推送 `v*` tag（或手动触发 `workflow_dispatch`）时自动构建 macOS、Windows、Linux、Android（`.apk`，正式签名时附带 `.aab`）与 iOS 模拟器（配置 Apple 签名时附带真机 `.ipa`）安装包，并生成 `SHA256SUMS.txt` 发布到 GitHub Release。
+  - 可选 Android 正式签名 Secrets：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_KEYSTORE_PASSWORD`（可选 `ANDROID_KEY_PASSWORD`）；未配置时仅发布 debug 签名 `.apk` 供侧载测试，配置不全时快速失败。
+  - 可选 iOS 真机 `.ipa` 签名 Secrets：`APPLE_CERTIFICATE_P12_BASE64`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_PROVISIONING_PROFILE_BASE64`、`APPLE_TEAM_ID`（及可选仓库变量 `APPLE_DISTRIBUTION`，默认 `ad-hoc`）；配置不全时快速失败。
 
 ## 项目结构与资源
 

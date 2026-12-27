@@ -1,0 +1,414 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.2.0)"
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: auto
+
+jobs:
+  verify:
+    name: Verify Release Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      target_sha: ${{ steps.meta.outputs.target_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version & guard tag target
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          TAG="$REF_NAME"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $TAG (expected vX.Y.Z or vX.Y.Z-prerelease)" >&2
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            EXISTING_SHA="$(git rev-parse -q --verify "refs/tags/${TAG}^{commit}" || true)"
+            if [ -n "$EXISTING_SHA" ] && [ "$EXISTING_SHA" != "$HEAD_SHA" ]; then
+              echo "Tag $TAG already exists at $EXISTING_SHA, which differs from dispatched commit $HEAD_SHA. Dispatch directly on tag $TAG or pick a new tag." >&2
+              exit 1
+            fi
+          fi
+          VERSION="${TAG#v}"
+          PRERELEASE="false"
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE="true"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "target_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: go test -count=1 -race ./...
+      - run: go vet ./...
+      - run: go tool mygo i18n check
+      - run: go tool mygo vet
+      - run: npx --yes @futuretea/tea-guard@0.12.1 check --all --format github
+
+  desktop-and-ios:
+    name: Build Desktop (macOS/Win/Linux) & iOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    needs: verify
+    outputs:
+      has_ios_ipa: ${{ steps.ios_device.outputs.built }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.target_sha }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build desktop packages
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          go tool mygo build -skip-installer -version "$VERSION" -platform darwin/universal,linux/amd64,windows/amd64
+          cp "build/darwin-universal/pomori-${VERSION}.dmg" release-assets/
+          cp build/linux-amd64/*.tar.gz build/linux-amd64/*.deb build/linux-amd64/*.rpm release-assets/
+          (cd build/windows-amd64 && zip -r "../../release-assets/pomori-${VERSION}-windows-amd64.zip" .)
+
+      - name: Build iOS Simulator app
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          go tool mygo build -version "$VERSION" -platform ios/simulator
+          ditto -c -k --sequesterRsrc --keepParent build/ios-simulator/Pomori.app "release-assets/pomori-${VERSION}-ios-simulator.zip"
+
+      - name: Build signed iOS IPA (optional when Apple secrets are configured)
+        id: ios_device
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          CERT_B64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          CERT_PASS: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          PROFILE_B64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          DIST_KIND: ${{ vars.APPLE_DISTRIBUTION }}
+        run: |
+          set -euo pipefail
+          SET_COUNT=0
+          MISSING=()
+          for pair in \
+            "APPLE_CERTIFICATE_P12_BASE64:$CERT_B64" \
+            "APPLE_CERTIFICATE_PASSWORD:$CERT_PASS" \
+            "APPLE_PROVISIONING_PROFILE_BASE64:$PROFILE_B64" \
+            "APPLE_TEAM_ID:$TEAM_ID"; do
+            NAME="${pair%%:*}"
+            VAL="${pair#*:}"
+            if [ -n "$VAL" ]; then
+              SET_COUNT=$((SET_COUNT + 1))
+            else
+              MISSING+=("$NAME")
+            fi
+          done
+          if [ "$SET_COUNT" -eq 0 ]; then
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            echo "Apple signing secrets not configured; skipping device .ipa."
+            exit 0
+          fi
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "Partial Apple signing secrets configured; missing: ${MISSING[*]}" >&2
+            exit 1
+          fi
+
+          KEYCHAIN="$RUNNER_TEMP/pomori-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          CERT_PATH="$RUNNER_TEMP/cert.p12"
+          PROFILE_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          PROFILE_PATH="$PROFILE_DIR/pomori-ci.mobileprovision"
+          mkdir -p "$PROFILE_DIR"
+          printf '%s' "$CERT_B64" | tr -d '[:space:]' | base64 --decode > "$CERT_PATH"
+          printf '%s' "$PROFILE_B64" | tr -d '[:space:]' | base64 --decode > "$PROFILE_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security import "$CERT_PATH" -P "$CERT_PASS" -T /usr/bin/codesign -t cert -f pkcs12 -k "$KEYCHAIN"
+          rm -f "$CERT_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+
+          DIST="${DIST_KIND:-ad-hoc}"
+          DIST="$DIST" node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("mygo.json", "utf8"));
+            cfg.ios = { ...(cfg.ios || {}), team: process.env.TEAM_ID, distribution: process.env.DIST };
+            fs.writeFileSync("mygo.json", JSON.stringify(cfg, null, 2) + "\n");
+          '
+
+          go tool mygo build -version "$VERSION" -platform ios
+          cp "build/ios-arm64/pomori-${VERSION}.ipa" release-assets/
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Cleanup iOS signing materials
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/cert.p12" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/pomori-ci.mobileprovision"
+          security delete-keychain "$RUNNER_TEMP/pomori-signing.keychain-db" 2>/dev/null || true
+          git checkout -- mygo.json 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-desktop-ios
+          path: release-assets/*
+
+  android:
+    name: Build Android (APK & AAB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: verify
+    outputs:
+      signed: ${{ steps.build_android.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.target_sha }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Ensure Android SDK & NDK ready
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            (yes || true) | "$SDKMANAGER" --licenses >/dev/null
+          fi
+          if ! compgen -G "$SDK/ndk/*" >/dev/null && [ -z "${ANDROID_NDK_HOME:-}" ]; then
+            "$SDKMANAGER" "ndk;27.2.12479018"
+          fi
+
+      - run: npm ci
+
+      - name: Build Android packages
+        id: build_android
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MYGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MYGO_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ANY_SET="false"
+          if [ -n "$KEYSTORE_B64" ] || [ -n "$KEY_ALIAS" ] || [ -n "$MYGO_ANDROID_KEYSTORE_PASSWORD" ] || [ -n "$MYGO_ANDROID_KEY_PASSWORD" ]; then
+            ANY_SET="true"
+          fi
+          MISSING=()
+          [ -z "$KEYSTORE_B64" ] && MISSING+=("ANDROID_KEYSTORE_BASE64")
+          [ -z "$KEY_ALIAS" ] && MISSING+=("ANDROID_KEY_ALIAS")
+          [ -z "$MYGO_ANDROID_KEYSTORE_PASSWORD" ] && MISSING+=("ANDROID_KEYSTORE_PASSWORD")
+
+          SIGNED="false"
+          if [ "$ANY_SET" = "true" ]; then
+            if [ "${#MISSING[@]}" -gt 0 ]; then
+              echo "Partial Android signing secrets configured; missing: ${MISSING[*]}" >&2
+              exit 1
+            fi
+            KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            KEYSTORE_PATH="$KEYSTORE_PATH" node -e '
+              const fs = require("fs");
+              const cfg = JSON.parse(fs.readFileSync("mygo.json", "utf8"));
+              cfg.android = { ...(cfg.android || {}), keystore: process.env.KEYSTORE_PATH, keyAlias: process.env.KEY_ALIAS };
+              fs.writeFileSync("mygo.json", JSON.stringify(cfg, null, 2) + "\n");
+            '
+            SIGNED="true"
+          fi
+
+          go tool mygo build -version "$VERSION" -platform android
+          mkdir -p release-assets
+          cp "build/android/pomori-${VERSION}.apk" release-assets/
+          if [ "$SIGNED" = "true" ]; then
+            cp "build/android/pomori-${VERSION}.aab" release-assets/
+          fi
+          echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"
+
+      - name: Cleanup Android keystore
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/release.keystore"
+          git checkout -- mygo.json 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          path: release-assets/*
+
+  publish:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [verify, desktop-and-ios, android]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-desktop-ios
+          path: release-assets
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-android
+          path: release-assets
+
+      - name: Generate checksums & release notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          TARGET_SHA: ${{ needs.verify.outputs.target_sha }}
+          HAS_IOS_IPA: ${{ needs.desktop-and-ios.outputs.has_ios_ipa }}
+          ANDROID_SIGNED: ${{ needs.android.outputs.signed }}
+        run: |
+          set -euo pipefail
+          rm -f release-assets/SHA256SUMS.txt
+          (cd release-assets && LC_ALL=C sha256sum * > ../SHA256SUMS.txt)
+          mv SHA256SUMS.txt release-assets/SHA256SUMS.txt
+          ls -lh release-assets/
+
+          ANDROID_LINE="- **Android**: Install \`pomori-${VERSION}.apk\` (debug-signed for sideloading & testing; configure Android keystore secrets for signed release \`.apk\` and Google Play \`.aab\`)."
+          if [ "$ANDROID_SIGNED" = "true" ]; then
+            ANDROID_LINE="- **Android**: Install \`pomori-${VERSION}.apk\` or upload \`pomori-${VERSION}.aab\` to Google Play (signed with release keystore)."
+          fi
+
+          IOS_LINE="- **iOS Simulator**: \`pomori-${VERSION}-ios-simulator.zip\` (drag \`Pomori.app\` onto Xcode iOS Simulator; device \`.ipa\` requires Apple Developer signing secrets)."
+          if [ "$HAS_IOS_IPA" = "true" ]; then
+            IOS_LINE="- **iOS**: \`pomori-${VERSION}.ipa\` (signed device package) and \`pomori-${VERSION}-ios-simulator.zip\` (Xcode Simulator)."
+          fi
+
+          cat > release-notes.md <<EOF
+          ## Pomori ${TAG}
+
+          ### Packages
+
+          - **macOS (Apple Silicon + Intel Universal)**: Download \`pomori-${VERSION}.dmg\` and drag \`Pomori.app\` into **Applications**. Release builds are not Apple-notarized; if Gatekeeper blocks first launch, allow it in **System Settings → Privacy & Security** or run \`xattr -dr com.apple.quarantine /Applications/Pomori.app\`.
+          - **Windows (x64)**: Extract \`pomori-${VERSION}-windows-amd64.zip\` and run \`Pomori.exe\` (requires WebView2 Runtime).
+          - **Linux (x64)**: Choose \`.deb\`, \`.rpm\`, or \`.tar.gz\` for your distribution (requires WebKitGTK).
+          ${ANDROID_LINE}
+          ${IOS_LINE}
+          - **Checksums**: SHA-256 digests are in \`SHA256SUMS.txt\`.
+
+          > Note: Windows and Linux desktop binaries are cross-compiled on macOS and have not been verified on native hardware.
+          EOF
+
+          AUTO_NOTES="$(gh api "repos/${GH_REPO}/releases/generate-notes" -f "tag_name=${TAG}" -f "target_commitish=${TARGET_SHA}" --jq '.body' 2>/dev/null || true)"
+          if [ -n "$AUTO_NOTES" ]; then
+            printf '\n%s\n' "$AUTO_NOTES" >> release-notes.md
+          fi
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          TARGET_SHA: ${{ needs.verify.outputs.target_sha }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          FLAGS=()
+          if [ "$PRERELEASE" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            EXISTING="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+            while IFS= read -r asset; do
+              [ -z "$asset" ] && continue
+              if [ ! -f "release-assets/$asset" ]; then
+                gh release delete-asset "$TAG" "$asset" --yes
+              fi
+            done <<< "$EXISTING"
+            gh release upload "$TAG" release-assets/* --clobber
+            EDIT_FLAGS=(--title "Pomori ${TAG}" --notes-file release-notes.md)
+            if [ "$PRERELEASE" = "true" ]; then
+              EDIT_FLAGS+=(--prerelease)
+            else
+              EDIT_FLAGS+=(--prerelease=false)
+            fi
+            gh release edit "$TAG" "${EDIT_FLAGS[@]}"
+          else
+            gh release create "$TAG" release-assets/* --target "$TARGET_SHA" --title "Pomori ${TAG}" --notes-file release-notes.md "${FLAGS[@]}"
+          fi
