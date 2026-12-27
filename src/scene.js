@@ -20,62 +20,147 @@ sky.append(...glints.map(([gx, gy, size]) => {
   return sparkle
 }))
 
-// Only decode turn frames on pointer interaction; release offscreen bitmaps while hidden or still.
-const frames = new Map([[0, [...drift.children]]])
+const turnAngles = [-1, 1, -2, 2, -3, 3]
+const switchThreshold = 0.62
+const fadeCleanupMs = 70
+
+function initBasePose() {
+  const existing = drift.children[0]
+  if (existing?.classList?.contains('pose')) return existing
+  const pose = document.createElement('span')
+  pose.className = 'pose active'
+  pose.append(...drift.children)
+  drift.replaceChildren(pose)
+  return pose
+}
+
+// Keep decoded angle poses mounted while active so angle changes only toggle GPU opacity,
+// avoiding DOM churn and texture re-uploads; release extra layers while hidden or still.
+const basePose = initBasePose()
+basePose.style.zIndex = '1'
+const poses = new Map([[0, { el: basePose, imgs: [...basePose.children] }]])
 let x = 0, y = 0, targetX = 0, targetY = 0, frame = 0, current = 0
+let lastTime = 0, zTop = 1, cleanupTimer
 let viewWidth = globalThis.innerWidth || 1, viewHeight = globalThis.innerHeight || 1
 let loadToken = 0, preloading = false, preloadFailed = false
 let blink, bounce
+
+function setPose(angle, instant = false) {
+  if (!poses.has(angle) || (!instant && angle === current)) return
+  clearTimeout(cleanupTimer)
+  const next = poses.get(angle)
+  current = angle
+  if (instant) {
+    zTop = 1
+    for (const [k, entry] of poses) {
+      const on = k === angle
+      entry.el.classList.toggle('active', on)
+      entry.el.style.zIndex = on ? '1' : '0'
+    }
+    return
+  }
+  // Keep outgoing layer(s) opaque underneath while the new angle fades in on top,
+  // avoiding any semi-transparent alpha dip on the solid character body.
+  next.el.style.zIndex = String(++zTop)
+  next.el.classList.add('active')
+  cleanupTimer = setTimeout(() => {
+    for (const [k, entry] of poses) {
+      if (k !== current) {
+        entry.el.classList.remove('active')
+        entry.el.style.zIndex = '0'
+      }
+    }
+    if (zTop > 1000) {
+      zTop = 1
+      poses.get(current).el.style.zIndex = '1'
+    }
+  }, fadeCleanupMs)
+}
+
+function selectAngle(pos) {
+  const clamped = Math.max(-3, Math.min(3, pos))
+  if (Math.abs(clamped - current) < switchThreshold) return current
+  return Math.round(clamped)
+}
 
 function releaseFrames() {
   loadToken++
   preloading = false
   preloadFailed = false
-  if (current !== 0) {
-    drift.replaceChildren(...frames.get(0))
-    current = 0
-  }
-  for (const [angle, pair] of frames) {
+  clearTimeout(cleanupTimer)
+  setPose(0, true)
+  for (const [angle, entry] of poses) {
     if (angle === 0) continue
-    for (const img of pair) img.src = ''
-    frames.delete(angle)
+    for (const img of entry.imgs) img.src = ''
+    entry.el.remove?.()
+    poses.delete(angle)
   }
+  if (drift.children.length > 1) drift.replaceChildren(basePose)
+}
+
+function loadImage(face, angle) {
+  const img = new Image()
+  img.alt = ''
+  img.draggable = false
+  img.src = `/art/${face}${angle}.webp`
+  if (face === 'closed') img.className = 'sleep'
+  return img
 }
 
 async function preload() {
-  if (preloading || preloadFailed || stationary() || frames.size > 1) return
+  if (preloading || preloadFailed || stationary() || poses.size > 1) return
   preloading = true
   const token = ++loadToken
+  const eyesShut = body.classList.contains('eyes-shut')
+  const primaryFace = eyesShut ? 'closed' : 'open'
+  const secondaryFace = eyesShut ? 'open' : 'closed'
   try {
-    for (const batch of [[-1, 1], [-2, 2], [-3, 3]]) {
-      if (token !== loadToken || stationary()) return
-      await Promise.all(batch.map(async angle => {
-        const pair = ['open', 'closed'].map(face => {
-          const img = new Image()
-          img.alt = ''
-          img.draggable = false
-          img.src = `/art/${face}${angle}.webp`
-          if (face === 'closed') img.className = 'sleep'
-          return img
-        })
-        try {
-          await Promise.all(pair.map(img => img.decode()))
-          if (token !== loadToken || stationary()) {
-            for (const img of pair) img.src = ''
-            return
-          }
-          frames.set(angle, pair)
-          if (Math.round(x * 3) === angle && current !== angle) {
-            drift.replaceChildren(...pair)
-            current = angle
-          }
-        } catch (error) {
-          for (const img of pair) img.src = ''
-          console.warn('Could not decode a turn frame', error)
+    // Phase 1: decode all 6 angles for the currently visible expression in parallel
+    // so full turning works within ~1 frame of the first pointer movement.
+    await Promise.all(turnAngles.map(async angle => {
+      const img = loadImage(primaryFace, angle)
+      try {
+        await img.decode()
+        if (token !== loadToken || stationary()) {
+          img.src = ''
+          return
         }
-      }))
+        const el = document.createElement('span')
+        el.className = 'pose'
+        el.style.zIndex = '0'
+        el.append(img)
+        drift.append(el)
+        poses.set(angle, { el, imgs: [img] })
+        const wanted = selectAngle(x * 3)
+        if (wanted === angle) setPose(angle)
+      } catch (error) {
+        img.src = ''
+        console.warn('Could not decode a turn frame', error)
+      }
+    }))
+    if (token !== loadToken || stationary()) return
+    if (poses.size === 1) {
+      preloadFailed = true
+      return
     }
-    if (token === loadToken && frames.size === 1) preloadFailed = true
+    // Phase 2: fill in the opposite expression (for blinks / focus-break switches).
+    await Promise.all(turnAngles.map(async angle => {
+      const entry = poses.get(angle)
+      if (!entry) return
+      const img = loadImage(secondaryFace, angle)
+      try {
+        await img.decode()
+        if (token !== loadToken || stationary() || !poses.has(angle)) {
+          img.src = ''
+          return
+        }
+        entry.el.append(img)
+        entry.imgs.push(img)
+      } catch (error) {
+        img.src = ''
+        console.warn('Could not decode a turn frame', error)
+      }
+    }))
   } finally {
     if (token === loadToken) preloading = false
   }
@@ -92,32 +177,36 @@ function applyPose() {
   const py = y * 8
   clouds.style.transform = `translate3d(${(-px * .6).toFixed(2)}px,${(-py * .6).toFixed(2)}px,0)`
   trinkets.style.transform = `translate3d(${px.toFixed(2)}px,${py.toFixed(2)}px,16px)`
-  buddy.style.transform = `rotateY(${(x * 5).toFixed(2)}deg) rotateX(${(-y * 6).toFixed(2)}deg)`
+  buddy.style.transform = `translate3d(${(x * 6).toFixed(2)}px,${(y * 4).toFixed(2)}px,0) rotateY(${(x * 8).toFixed(2)}deg) rotateX(${(-y * 7).toFixed(2)}deg)`
 }
 
-function updateView() {
-  x += (targetX - x) * .15
-  y += (targetY - y) * .15
+function updateView(now = performance.now()) {
+  const dt = lastTime ? Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000)) : 1 / 60
+  lastTime = now
+  const ease = 1 - Math.exp(-16 * dt)
+  x += (targetX - x) * ease
+  y += (targetY - y) * ease
   const settled = Math.abs(x - targetX) + Math.abs(y - targetY) <= .002
   if (settled) {
     x = targetX
     y = targetY
     frame = 0
+    lastTime = 0
   } else {
     frame = requestAnimationFrame(updateView)
   }
-  const angle = Math.round(x * 3)
-  if (angle !== current && frames.has(angle)) {
-    drift.replaceChildren(...frames.get(angle))
-    current = angle
-  }
+  const angle = selectAngle(x * 3)
+  if (angle !== current && poses.has(angle)) setPose(angle)
   applyPose()
 }
 
 function look(toX, toY) {
   targetX = toX
   targetY = toY
-  if (!frame) frame = requestAnimationFrame(updateView)
+  if (!frame) {
+    lastTime = 0
+    frame = requestAnimationFrame(updateView)
+  }
 }
 
 function stationary() {
@@ -127,11 +216,9 @@ function stationary() {
 function clearPose() {
   body.classList.toggle('paused', Boolean(document.hidden))
   cancelAnimationFrame(frame)
-  frame = x = y = targetX = targetY = 0
-  if (current !== 0) {
-    drift.replaceChildren(...frames.get(0))
-    current = 0
-  }
+  frame = x = y = targetX = targetY = lastTime = 0
+  clearTimeout(cleanupTimer)
+  setPose(0, true)
   applyPose()
   bounce?.cancel()
   clearTimeout(blink)
@@ -184,7 +271,7 @@ window.addEventListener('resize', () => {
 }, { passive: true })
 window.addEventListener('pointermove', event => {
   if (stationary() || event.pointerType === 'touch') return
-  if (frames.size === 1 && !preloading && !preloadFailed) preload()
+  if (poses.size === 1 && !preloading && !preloadFailed) preload()
   look(event.clientX / viewWidth * 2 - 1, event.clientY / viewHeight * 2 - 1)
 }, { passive: true })
 document.addEventListener('pointerleave', () => {
