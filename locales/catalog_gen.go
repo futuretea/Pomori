@@ -748,3 +748,23 @@ func ErrLocale() string { return In(i18n.Locale()).ErrLocale() }
 func (msgs Messages) ErrLocale() string {
 	return Catalog.Format(msgs.locale, "errLocale", nil)
 }
+
+// TrayShow says "Show Pomori"
+// in the language the app shows.
+func TrayShow() string { return In(i18n.Locale()).TrayShow() }
+
+// TrayShow says "Show Pomori"
+// in the language of msgs.
+func (msgs Messages) TrayShow() string {
+	return Catalog.Format(msgs.locale, "trayShow", nil)
+}
+
+// TrayHide says "Hide Pomori"
+// in the language the app shows.
+func TrayHide() string { return In(i18n.Locale()).TrayHide() }
+
+// TrayHide says "Hide Pomori"
+// in the language of msgs.
+func (msgs Messages) TrayHide() string {
+	return Catalog.Format(msgs.locale, "trayHide", nil)
+}

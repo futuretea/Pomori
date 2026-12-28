@@ -57,17 +57,50 @@ function createWebWakeLock() {
   return { sync, release: () => releaseWakeLock(state) }
 }
 
+function createTrayBridge(desktop, pageId) {
+  const mobile = desktop?.platform === 'ios' || desktop?.platform === 'android'
+  if (!desktop || mobile) return null
+  let opSeq = 0
+  let lastKey = 'idle'
+
+  function clear() {
+    if (lastKey === 'idle') return
+    lastKey = 'idle'
+    desktop.call('Tray.Clear', pageId, ++opSeq)
+      .catch(error => console.error('Clear tray failed', error))
+  }
+
+  function sync(timer) {
+    if (!timer.session) {
+      clear()
+      return
+    }
+    const running = Boolean(timer.session.deadline)
+    const state = running ? 'running' : 'paused'
+    const leftMs = running ? 0 : Math.max(0, Math.round(timer.session.left))
+    const deadlineMs = running ? Math.round(timer.session.deadline) : 0
+    const key = `${state}:${timer.mode}:${leftMs}:${deadlineMs}`
+    if (key === lastKey) return
+    lastKey = key
+    desktop.call('Tray.Sync', pageId, ++opSeq, state, timer.mode, leftMs, deadlineMs)
+      .catch(error => console.error('Tray sync failed', error))
+  }
+
+  return { sync, clear }
+}
+
 export function createAlarm(desktop) {
   const pageId = typeof globalThis.crypto?.randomUUID === 'function'
     ? globalThis.crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  const tray = createTrayBridge(desktop, pageId)
   const webWakeLock = desktop ? null : createWebWakeLock()
   let alarmSeq = 0
   let opSeq = 0
   let activeToken = ''
   let lastKey = ''
 
-  function cancel() {
+  function cancelBell() {
     webWakeLock?.release()
     if (!desktop || !activeToken) return
     activeToken = ''
@@ -76,7 +109,13 @@ export function createAlarm(desktop) {
       .catch(error => console.error('Cancel reminder failed', error))
   }
 
+  function cancel() {
+    cancelBell()
+    tray?.clear()
+  }
+
   function sync(timer, now) {
+    tray?.sync(timer)
     const deadline = timer.session?.deadline
     const keepAwake = timer.keepAwake !== false
     if (!desktop) {
@@ -84,7 +123,7 @@ export function createAlarm(desktop) {
       return
     }
     if (!deadline) {
-      cancel()
+      cancelBell()
       return
     }
     if (!activeToken) activeToken = `${pageId}:${++alarmSeq}`

@@ -70,5 +70,7 @@
   "warnSaveFailed": "本地保存失败，退出后进度可能丢失",
   "errNotify": "无法显示通知，请检查系统通知权限",
   "errPin": "未能更改窗口置顶状态",
-  "errLocale": "未能更改语言设置"
+  "errLocale": "未能更改语言设置",
+  "trayShow": "显示 Pomori",
+  "trayHide": "收起 Pomori"
 }

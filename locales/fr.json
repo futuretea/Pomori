@@ -70,5 +70,7 @@
   "warnSaveFailed": "Échec de l'enregistrement local. La progression pourrait être perdue à la fermeture.",
   "errNotify": "Impossible d'afficher la notification. Vérifiez les autorisations système.",
   "errPin": "Impossible de modifier l'affichage au premier plan.",
-  "errLocale": "Impossible de changer la langue."
+  "errLocale": "Impossible de changer la langue.",
+  "trayShow": "Afficher Pomori",
+  "trayHide": "Masquer Pomori"
 }

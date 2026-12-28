@@ -70,5 +70,7 @@
   "warnSaveFailed": "Could not save locally. Progress may be lost on exit.",
   "errNotify": "Could not show notification. Check system notification permissions.",
   "errPin": "Could not update always-on-top setting.",
-  "errLocale": "Could not change language."
+  "errLocale": "Could not change language.",
+  "trayShow": "Show Pomori",
+  "trayHide": "Hide Pomori"
 }

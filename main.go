@@ -23,6 +23,40 @@ func sendPowerState(asleep bool) {
 	}
 }
 
+type pageGate struct {
+	page         string
+	retiredPages map[string]struct{}
+	lastOpSeq    uint64
+}
+
+func (g *pageGate) accept(page string, opSeq uint64, allowSwitch bool) bool {
+	if page != "" {
+		if _, retired := g.retiredPages[page]; retired {
+			return false
+		}
+		if page != g.page {
+			if !allowSwitch && g.page != "" {
+				return false
+			}
+			if g.page != "" {
+				if g.retiredPages == nil {
+					g.retiredPages = make(map[string]struct{})
+				}
+				g.retiredPages[g.page] = struct{}{}
+			}
+			g.page = page
+			g.lastOpSeq = 0
+		}
+	}
+	if opSeq > 0 {
+		if opSeq <= g.lastOpSeq {
+			return false
+		}
+		g.lastOpSeq = opSeq
+	}
+	return true
+}
+
 // Bell delivers local reminders even while the web view is throttled or hidden.
 type Bell struct {
 	mu           sync.Mutex
@@ -31,9 +65,7 @@ type Bell struct {
 	releasePower func()
 	powerBusy    bool
 	timerSeq     uint64
-	page         string
-	retiredPages map[string]struct{}
-	lastOpSeq    uint64
+	gate         pageGate
 	armed        bool
 	token        string
 	deadlineMs   int64
@@ -46,6 +78,7 @@ type Bell struct {
 	rungDone     chan struct{}
 
 	notify      func(focus, sound bool) error
+	onFinish    func(deadlineMs int64)
 	now         func() time.Time
 	afterFunc   func(time.Duration, func()) *time.Timer
 	keepRunning func(string) func()
@@ -102,31 +135,7 @@ func deliverNotification(focus, sound bool) error {
 }
 
 func (b *Bell) acceptOpLocked(page string, opSeq uint64, allowSwitch bool) bool {
-	if page != "" {
-		if _, retired := b.retiredPages[page]; retired {
-			return false
-		}
-		if page != b.page {
-			if !allowSwitch && b.page != "" {
-				return false
-			}
-			if b.page != "" {
-				if b.retiredPages == nil {
-					b.retiredPages = make(map[string]struct{})
-				}
-				b.retiredPages[b.page] = struct{}{}
-			}
-			b.page = page
-			b.lastOpSeq = 0
-		}
-	}
-	if opSeq > 0 {
-		if opSeq <= b.lastOpSeq {
-			return false
-		}
-		b.lastOpSeq = opSeq
-	}
-	return true
+	return b.gate.accept(page, opSeq, allowSwitch)
 }
 
 func (b *Bell) wantsPowerLocked() bool {
@@ -329,16 +338,20 @@ func (b *Bell) fire(seq uint64) {
 		b.mu.Unlock()
 		return
 	}
-	token, focus, sound := b.token, b.focus, b.sound
+	token, focus, sound, deadlineMs := b.token, b.focus, b.sound, b.deadlineMs
 	done := make(chan struct{})
 	b.rungToken = token
 	b.rungErr = nil
 	b.rungDone = done
 	b.disarmLocked()
 	notify := b.notify
+	onFinish := b.onFinish
 	runPower := b.triggerPowerLocked()
 	b.mu.Unlock()
 
+	if onFinish != nil {
+		onFinish(deadlineMs)
+	}
 	if runPower {
 		b.drainPower()
 	}
@@ -407,10 +420,14 @@ func (l *Locale) Set(tag string) (LocaleState, error) {
 func main() {
 	mobile := isMobilePlatform(runtime.GOOS)
 	bell := newBell()
+	var tray *Tray
 	mygo.App.SetName("Pomori")
 	mygo.Bind(bell)
 	mygo.Bind(newLocale())
 	if !mobile {
+		tray = newTray()
+		bell.onFinish = tray.finishDeadline
+		mygo.Bind(tray)
 		mygo.BindWindowControls()
 	}
 	mygo.App.WhenReady(func() {
@@ -426,18 +443,26 @@ func main() {
 			opts.TrafficLightPosition = &mygo.Point{X: 19, Y: 27}
 		}
 		win := mygo.NewWindow(opts)
+		reveal := func() { showMainWindow(win) }
+		if !mobile {
+			reveal = setupDesktopLifecycle(win, tray)
+		}
 		mygo.Power.OnSuspend(func() {
 			bell.setAsleep(true)
+			if tray != nil {
+				tray.setAsleep(true)
+			}
 			sendPowerState(true)
 		})
 		mygo.Power.OnResume(func() {
 			bell.setAsleep(false)
+			if tray != nil {
+				tray.setAsleep(false)
+			}
 			sendPowerState(false)
 		})
 		mygo.App.OnNotificationClick(func(string) {
-			win.Restore()
-			win.Show()
-			win.Focus()
+			reveal()
 		})
 	})
 	if err := mygo.App.Run(); err != nil {

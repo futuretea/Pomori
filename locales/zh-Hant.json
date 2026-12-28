@@ -70,5 +70,7 @@
   "warnSaveFailed": "本機儲存失敗，結束後進度可能遺失",
   "errNotify": "無法顯示通知，請檢查系統通知權限",
   "errPin": "未能變更視窗置頂狀態",
-  "errLocale": "未能變更語言設定"
+  "errLocale": "未能變更語言設定",
+  "trayShow": "顯示 Pomori",
+  "trayHide": "收起 Pomori"
 }

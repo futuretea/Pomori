@@ -70,5 +70,7 @@
   "warnSaveFailed": "Lokales Speichern fehlgeschlagen. Fortschritt geht beim Beenden eventuell verloren.",
   "errNotify": "Benachrichtigung konnte nicht angezeigt werden. Bitte Systemberechtigungen prüfen.",
   "errPin": "Vordergrund-Einstellung konnte nicht geändert werden.",
-  "errLocale": "Sprache konnte nicht geändert werden."
+  "errLocale": "Sprache konnte nicht geändert werden.",
+  "trayShow": "Pomori anzeigen",
+  "trayHide": "Pomori ausblenden"
 }
