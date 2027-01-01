@@ -449,11 +449,11 @@ func (msgs Messages) SummaryMinutes(minutes string) string {
 	return Catalog.Format(msgs.locale, "summaryMinutes", map[string]any{"minutes": minutes})
 }
 
-// CompletedLabel says "Pomodoros"
+// CompletedLabel says "Today's Pomodoros"
 // in the language the app shows.
 func CompletedLabel() string { return In(i18n.Locale()).CompletedLabel() }
 
-// CompletedLabel says "Pomodoros"
+// CompletedLabel says "Today's Pomodoros"
 // in the language of msgs.
 func (msgs Messages) CompletedLabel() string {
 	return Catalog.Format(msgs.locale, "completedLabel", nil)
@@ -569,11 +569,11 @@ func (msgs Messages) Weekday6() string {
 	return Catalog.Format(msgs.locale, "weekday6", nil)
 }
 
-// ConfirmBody says "Current progress will be cleared and won't be counted toward today's stats."
+// ConfirmBody says "Current progress will be permanently cleared and won't count toward today's stats."
 // in the language the app shows.
 func ConfirmBody() string { return In(i18n.Locale()).ConfirmBody() }
 
-// ConfirmBody says "Current progress will be cleared and won't be counted toward today's stats."
+// ConfirmBody says "Current progress will be permanently cleared and won't count toward today's stats."
 // in the language of msgs.
 func (msgs Messages) ConfirmBody() string {
 	return Catalog.Format(msgs.locale, "confirmBody", nil)
@@ -609,14 +609,14 @@ func (msgs Messages) ConfirmResetAction() string {
 	return Catalog.Format(msgs.locale, "confirmResetAction", nil)
 }
 
-// ConfirmSkipTitle says "Skip this session?"
+// ConfirmSkipTitle says "Skip to {mode}?"
 // in the language the app shows.
-func ConfirmSkipTitle() string { return In(i18n.Locale()).ConfirmSkipTitle() }
+func ConfirmSkipTitle(mode string) string { return In(i18n.Locale()).ConfirmSkipTitle(mode) }
 
-// ConfirmSkipTitle says "Skip this session?"
+// ConfirmSkipTitle says "Skip to {mode}?"
 // in the language of msgs.
-func (msgs Messages) ConfirmSkipTitle() string {
-	return Catalog.Format(msgs.locale, "confirmSkipTitle", nil)
+func (msgs Messages) ConfirmSkipTitle(mode string) string {
+	return Catalog.Format(msgs.locale, "confirmSkipTitle", map[string]any{"mode": mode})
 }
 
 // ConfirmSkipAction says "Skip"
@@ -679,11 +679,11 @@ func (msgs Messages) ToastSoundOn() string {
 	return Catalog.Format(msgs.locale, "toastSoundOn", nil)
 }
 
-// ToastSoundOff says "Completion sound muted"
+// ToastSoundOff says "Completion sound muted (system notification settings unchanged)"
 // in the language the app shows.
 func ToastSoundOff() string { return In(i18n.Locale()).ToastSoundOff() }
 
-// ToastSoundOff says "Completion sound muted"
+// ToastSoundOff says "Completion sound muted (system notification settings unchanged)"
 // in the language of msgs.
 func (msgs Messages) ToastSoundOff() string {
 	return Catalog.Format(msgs.locale, "toastSoundOff", nil)

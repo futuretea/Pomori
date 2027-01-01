@@ -100,13 +100,13 @@
       <div class="dialog-head"><h2 id="stats-title">Focus Stats</h2><button class="close" aria-label="Close stats"><svg><use href="#x"/></svg></button></div>
       <div class="summary">
         <div><span id="today-label">Today's Focus</span><p><span id="minutes-before"></span><strong id="minutes"></strong><span id="minutes-after"> min</span></p></div>
-        <div><span id="completed-label">Pomodoros</span><p><span id="count-before"></span><strong id="count"></strong><span id="count-after"></span></p></div>
+        <div><span id="completed-label">Today's Pomodoros</span><p><span id="count-before"></span><strong id="count"></strong><span id="count-after"></span></p></div>
       </div>
       <h3 id="week-title">Last 7 Days · min</h3><div id="week"></div>
       <p class="caption" id="stats-caption">Only completed focus sessions are counted</p>
     </dialog>
     <dialog id="confirm" aria-labelledby="prompt">
-      <h2 id="prompt"></h2><p id="confirm-body">Current progress will be cleared and won't be counted toward today's stats.</p>
+      <h2 id="prompt"></h2><p id="confirm-body">Current progress will be permanently cleared and won't count toward today's stats.</p>
       <form method="dialog" class="choices"><button id="cancel-confirm" value="cancel">Cancel</button><button value="ok" id="accept"></button></form>
     </dialog>
     <script type="module" src="/src/app.js"></script>

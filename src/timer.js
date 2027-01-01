@@ -59,8 +59,12 @@ export function selectMode(timer, mode) {
   timer.mode = mode
 }
 
+export function skipTarget(mode) {
+  return mode === 'focus' ? 'short' : 'focus'
+}
+
 export function skip(timer) {
-  selectMode(timer, timer.mode === 'focus' ? 'short' : 'focus')
+  selectMode(timer, skipTarget(timer.mode))
 }
 
 // Account at the deadline, not the time a sleeping machine wakes up.

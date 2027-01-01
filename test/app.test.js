@@ -323,6 +323,7 @@ test('a successful save clears the warning from an earlier failed write', async 
   $('#volume').onclick()
   assert.equal(saved().sound, false)
   assert.match($('#notice').textContent, /提示音已关闭/)
+  assert.match($('#notice').textContent, /系统通知设置/)
   assert.doesNotMatch($('#notice').textContent, /保存失败/)
 })
 

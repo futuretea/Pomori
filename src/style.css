@@ -223,13 +223,17 @@ nav [aria-pressed=true] svg:not(.fruit) { color: var(--deep); }
   height: 36px;
   margin-top: clamp(20px, 4.8dvh, 55px);
   color: var(--muted);
-  padding: 0 14px;
+  padding: 0 16px;
   border-radius: 22px;
+  border: 1px solid #ffffff95;
+  background: var(--glass);
+  box-shadow: var(--shadow);
 }
 #today b { color: var(--ink); font-size: 1.2em; font-weight: 850; font-variant-numeric: tabular-nums; }
 #today svg { font-size: 1.2em; margin-right: .16em; }
 @media (hover: hover) {
-  #today:hover { background: #ffffff82; }
+  #today:hover { background-color: #fff; }
+  #today:hover:not(:active) { transform: translateY(-2px); }
 }
 #notice {
   position: fixed;
@@ -298,7 +302,7 @@ nav [aria-pressed=true] svg:not(.fruit) { color: var(--deep); }
   .controls { grid-column: 2; grid-row: 4; margin-top: 8px; gap: 10px; max-width: 100%; }
   #toggle { min-width: 0; max-width: 100%; height: 46px; min-height: 44px; font-size: clamp(14px, 2.3vw, 16px); letter-spacing: .03em; padding: 0 14px; }
   .round-button { width: 44px; font-size: 20px; }
-  #today { grid-column: 2; grid-row: 5; margin-top: 4px; font-size: 13px; height: auto; min-height: 36px; }
+  #today { grid-column: 2; grid-row: 5; margin-top: 4px; font-size: 13px; height: auto; min-height: 36px; padding: 6px 14px; }
 }
 @media (hover: none), (pointer: coarse) {
   .tools button { width: max(44px, clamp(36px, 5.1dvh, 48px)); }

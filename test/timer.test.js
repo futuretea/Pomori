@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createTimer, dayKey, finishDue, lastWeek, remaining, selectMode, sessionClock, skip, toggleTimer } from '../src/timer.js'
+import { createTimer, dayKey, finishDue, lastWeek, remaining, selectMode, sessionClock, skip, skipTarget, toggleTimer } from '../src/timer.js'
 
 const minute = 60_000
 const start = new Date(2026, 11, 26, 9).getTime()
@@ -73,6 +73,9 @@ test('wall-clock jumps in either direction preserve elapsed time, sleep counts n
 })
 
 test('reset, skip, and switching modes do not credit incomplete work', () => {
+  assert.equal(skipTarget('focus'), 'short')
+  assert.equal(skipTarget('short'), 'focus')
+  assert.equal(skipTarget('long'), 'focus')
   const timer = createTimer()
   toggleTimer(timer, start)
   selectMode(timer, timer.mode)

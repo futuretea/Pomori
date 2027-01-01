@@ -115,11 +115,14 @@ body:not(.still):not(.paused) :is(.clouds, .trinkets, #buddy) { will-change: tra
   body nav { background-color: #13264666; border-color: #c1d5ff55; }
   body nav button { color: #daeaff; }
   body nav button[aria-pressed=true] { color: #213d65; }
-  body .tools button, body .round-button { border-color: #ffffff4a; }
+  body .tools button, body .round-button, body #today { border-color: #ffffff4a; }
+  body #today { background: linear-gradient(160deg, #273e62cc, #1b2f50cc); }
   body .round-button { color: var(--ink); background-color: #2a4164; box-shadow: 0 3px 0 #1a2a41; }
+  body :focus-visible { outline-color: #7eb8ff; }
   body #clock { text-shadow: 0 2px 5px #18305e33; }
   @media (hover: hover) {
     body nav button[aria-pressed=false]:hover { color: #fff; }
-    body .tools button:hover, body .round-button:hover, body #today:hover { background-color: #465d7d; }
+    body .tools button:hover, body .round-button:hover { background-color: #465d7d; }
+    body #today:hover { background: #355078; color: var(--ink); }
   }
 }

@@ -221,3 +221,112 @@ test('web locale persists override in localStorage and follows languagechange wh
   window.dispatchEvent(new Event('languagechange'))
   assert.equal(document.documentElement.lang, 'zh-Hans')
 })
+
+test('skip confirmation states the destination mode and irreversibility and re-localizes live', async t => {
+  const { $, load, bridge } = setup(t, { desktop: true, locale: 'zh-Hans' })
+  await load()
+  const [, onLocale] = bridge.on.mock.calls.find(call => call.arguments[0] === 'mygo:locale').arguments
+
+  // Focus -> Short Break (running)
+  $('#toggle').onclick()
+  $('#skip').onclick()
+  assert.equal($('#confirm').open, true)
+  assert.equal($('#prompt').textContent, '确定跳过本段进入短休息吗？')
+  assert.match($('#confirm-body').textContent, /无法恢复/)
+  assert.match($('#confirm-body').textContent, /不计入今日统计/)
+
+  // Live locale switch while confirmation dialog is open
+  onLocale({ locale: 'en', dir: 'ltr' })
+  assert.equal($('#prompt').textContent, 'Skip to Short Break?')
+  assert.match($('#confirm-body').textContent, /cannot be undone|permanently cleared/i)
+
+  onLocale({ locale: 'ja', dir: 'ltr' })
+  assert.equal($('#prompt').textContent, '短い休憩へスキップしますか？')
+
+  onLocale({ locale: 'de', dir: 'ltr' })
+  assert.equal($('#prompt').textContent, 'Überspringen und zu „Kurze Pause“ wechseln?')
+
+  // Confirming skip enters Short Break (simulate real dialog close order: open=false before onclose)
+  $('#confirm').close()
+  $('#confirm').returnValue = 'ok'
+  $('#confirm').onclose()
+  assert.equal(document.title, '05:00 · Kurze Pause · Pomori')
+
+  // Short Break (paused) -> Focus
+  onLocale({ locale: 'zh-Hans', dir: 'ltr' })
+  $('#toggle').onclick()
+  $('#toggle').onclick()
+  $('#skip').onclick()
+  assert.equal($('#prompt').textContent, '确定跳过本段进入专注吗？')
+  $('#confirm').close()
+  $('#confirm').returnValue = 'ok'
+  $('#confirm').onclose()
+  assert.equal(document.title, '25:00 · 专注 · Pomori')
+})
+
+test('skip confirmation from a running long break targets focus and re-localizes live', async t => {
+  const initial = createTimer()
+  initial.mode = 'long'
+  const { $, load, bridge } = setup(t, { desktop: true, initial, locale: 'en' })
+  await load()
+  const [, onLocale] = bridge.on.mock.calls.find(call => call.arguments[0] === 'mygo:locale').arguments
+
+  $('#toggle').onclick()
+  $('#skip').onclick()
+  assert.equal($('#prompt').textContent, 'Skip to Focus?')
+
+  onLocale({ locale: 'zh-Hans', dir: 'ltr' })
+  assert.equal($('#prompt').textContent, '确定跳过本段进入专注吗？')
+
+  $('#confirm').close()
+  $('#confirm').returnValue = 'ok'
+  $('#confirm').onclose()
+  assert.equal(document.title, '25:00 · 专注 · Pomori')
+})
+
+test('confirming skip right before natural deadline does not double-skip the settled next mode', async t => {
+  const cases = [
+    { startMode: 'focus', durationMin: 25, expectedMode: 'short', expectedCompleted: 1 },
+    { startMode: 'short', durationMin: 5, expectedMode: 'focus', expectedCompleted: 0 },
+    { startMode: 'long', durationMin: 15, expectedMode: 'focus', expectedCompleted: 0 },
+  ]
+  for (const { startMode, durationMin, expectedMode, expectedCompleted } of cases) {
+    await t.test(startMode, async sub => {
+      const initial = createTimer()
+      initial.mode = startMode
+      const { $, load, advance, saved } = setup(sub, { desktop: true, initial, locale: 'en' })
+      await load()
+
+      $('#toggle').onclick()
+      advance(durationMin * 60_000 - 1)
+      $('#skip').onclick()
+      assert.equal($('#confirm').open, true)
+
+      // HTML dialog clears open synchronously on submit, then dispatches close asynchronously.
+      // Natural settlement occurs between dialog.close() and onclose().
+      $('#confirm').close()
+      $('#confirm').returnValue = 'ok'
+      advance(6)
+      $('#confirm').onclose()
+
+      const state = saved()
+      assert.equal(state.mode, expectedMode, `${startMode} should stay in settled ${expectedMode}`)
+      assert.equal(state.session, null, `${startMode} settled mode should remain idle`)
+      assert.equal(state.completed, expectedCompleted, `${startMode} completion count should be preserved`)
+    })
+  }
+})
+
+test('stats summary labels explicitly scope completed Pomodoros to today across locales', async t => {
+  const { $, load, bridge } = setup(t, { desktop: true, locale: 'zh-Hans' })
+  await load()
+  const [, onLocale] = bridge.on.mock.calls.find(call => call.arguments[0] === 'mygo:locale').arguments
+
+  $('#stats').onclick()
+  assert.equal($('#today-label').textContent, '今日专注')
+  assert.equal($('#completed-label').textContent, '今日完成番茄')
+
+  onLocale({ locale: 'en', dir: 'ltr' })
+  assert.equal($('#today-label').textContent, "Today's Focus")
+  assert.equal($('#completed-label').textContent, "Today's Pomodoros")
+})

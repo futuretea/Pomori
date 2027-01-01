@@ -1,4 +1,4 @@
-import { createTimer, dayKey, finishDue, lastWeek, modeKeys, remaining, selectMode, sessionClock, skip, toggleTimer } from './timer.js'
+import { createTimer, dayKey, finishDue, lastWeek, modeKeys, remaining, selectMode, sessionClock, skip, skipTarget, toggleTimer } from './timer.js'
 import { createAlarm } from './alarm.js'
 import { applyDocumentLocale, createLocaleController, modeLabel, supportedLocales, toggleLabelKey, weekdayLabel } from './i18n.js'
 import { greet, setMotion } from './scene.js'
@@ -275,12 +275,13 @@ function renderConfirm() {
 function discard(spec, action) {
   if (!timer.session) return change(action)
   if (settle(nowMs())) return
+  const { mode, session } = timer
   activeConfirm = spec
   renderConfirm()
   confirm.returnValue = 'cancel'
   confirm.onclose = () => {
     activeConfirm = null
-    if (confirm.returnValue === 'ok') change(action)
+    if (confirm.returnValue === 'ok' && timer.mode === mode && timer.session === session) change(action)
   }
   confirm.showModal()
 }
@@ -294,7 +295,11 @@ $('#resetTimer').onclick = () => discard({ titleKey: 'confirmResetTitle', action
   selectMode(timer, timer.mode)
   greet()
 })
-$('#skip').onclick = () => discard({ titleKey: 'confirmSkipTitle', actionKey: 'confirmSkipAction' }, () => skip(timer))
+$('#skip').onclick = () => discard({
+  titleKey: 'confirmSkipTitle',
+  mode: skipTarget(timer.mode),
+  actionKey: 'confirmSkipAction',
+}, () => skip(timer))
 for (const button of modeButtons) {
   const mode = button.dataset.kind
   button.onclick = () => {
